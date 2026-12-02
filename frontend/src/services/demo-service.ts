@@ -10,14 +10,16 @@ import type {
   ModelInfo,
   RecommendRequest,
   RecommendResponse,
+  RegionId,
 } from "@/types/connectivity";
 import {
   bayAreaDateKey,
   BAY_AREA_TIME_ZONE,
   distanceMiles,
   MAX_RADIUS_MILES,
+  REGION_CENTERS,
+  regionFor,
   riskFor,
-  SF,
 } from "@/utils/forecast";
 
 const ELEVATED_THRESHOLD = 70;
@@ -49,24 +51,28 @@ function demoSource(): ForecastSource {
 
 const hourFormat = new Intl.DateTimeFormat("en-US", { timeZone: BAY_AREA_TIME_ZONE, hour: "2-digit", hourCycle: "h23" });
 
-export async function demoHeatmap(resolutionMiles: number): Promise<HeatmapResponse> {
+export async function demoHeatmap(resolutionMiles: number, region: RegionId): Promise<HeatmapResponse> {
+  const center = REGION_CENTERS[region];
   return {
-    center: SF,
+    region,
+    center,
     radius_miles: MAX_RADIUS_MILES,
     resolution_miles: resolutionMiles,
     resolution_note: "Grid spacing controls display sampling only.",
     times: demoTimes,
     model: demoModel,
     forecast: demoSource(),
-    cells: demoGrid(resolutionMiles),
+    cells: demoGrid(resolutionMiles, center),
   };
 }
 
 export async function demoConnectivity(point: GeographicCoordinate): Promise<ConnectivityResponse> {
+  const region = regionFor(point) ?? "san-francisco";
   return {
     ...point,
     ground_elevation_m: null,
-    distance_from_region_center_miles: distanceMiles(SF, point),
+    region,
+    distance_from_region_center_miles: distanceMiles(REGION_CENTERS[region], point),
     sky_obstruction: "unknown",
     model: demoModel,
     forecast: demoSource(),

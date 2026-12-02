@@ -3,7 +3,7 @@
 Model: `starlink-rain-attenuation`, version `0.1.0` (`backend/app/config.py`).
 
 SignalScout estimates how much **forecast rain** may weaken a Starlink user terminal's
-signal, hour by hour, across the San Francisco Bay Area. The result is a 0–100
+signal, hour by hour, around San Francisco and Los Angeles. The result is a 0–100
 **rain-related signal power index**. It is a physics-informed, deterministic
 estimate. It has **not** been validated against measured Starlink performance.
 
@@ -192,9 +192,16 @@ travel times, legal camping status, site access or installation permission.
 
 ## 7. Geographic coverage
 
-* Center 37.7749, −122.4194 (San Francisco). Maximum radius 50 miles.
-* `/api/heatmap` samples a square grid of display cells (default 10 mi spacing,
-  configurable 5–25 mi). With 10 mi spacing the grid has 73 cells inside the radius.
+* Two supported regions, each a 50-mile radius around a center:
+  * `san-francisco`: 37.7749, −122.4194 (default).
+  * `los-angeles`: 34.0522, −118.2437, from the
+    [City of Los Angeles biodiversity report](https://sanitation.lacity.gov/cs/groups/public/documents/document/y250/mdi0/~edisp/cnt024743.pdf#page=14), p. 14.
+* A coordinate or starting point is supported if it lies within 50 straight-line
+  miles of either center. Candidate destinations from both regions are kept.
+* `/api/heatmap?region=` samples a square grid of display cells around the chosen
+  region's center (default 10 mi spacing, configurable 5–25 mi). With 10 mi spacing
+  the grid has 73 cells (San Francisco) or 71 cells (Los Angeles) inside the radius. The frontend requests the grid
+  for the region containing the applied starting point.
 * Grid spacing controls only display sampling. It says nothing about the resolution
   or accuracy of the underlying weather model, which Open-Meteo selects
   automatically (`best_match`).
@@ -212,8 +219,8 @@ are in `frontend/src/types/connectivity.ts`.
 | Endpoint | Description |
 | --- | --- |
 | `GET /api/health` | `{status, model_version, cached_locations, time}` |
-| `GET /api/connectivity?latitude=&longitude=` | 72 `HourlyPrediction` records for one coordinate. 422 outside the region, 503 if the forecast is unavailable. |
-| `GET /api/heatmap?resolution_miles=10` | `times[]` plus cells with `scores[]`, `rain_rate_mm_per_h[]`, `precipitation_probability_pct[]` and `cloud_cover_pct[]` aligned to `times`. |
+| `GET /api/connectivity?latitude=&longitude=` | 72 `HourlyPrediction` records for one coordinate, plus `region` and `distance_from_region_center_miles`. 422 outside both regions, 503 if the forecast is unavailable. |
+| `GET /api/heatmap?resolution_miles=10&region=san-francisco` | `region`, `center`, `times[]` plus cells with `scores[]`, `rain_rate_mm_per_h[]`, `precipitation_probability_pct[]` and `cloud_cover_pct[]` aligned to `times`. |
 | `POST /api/recommend` | Body `{start, radius_miles, start_date, end_date, start_hour, end_hour, equipment}`. Returns `window.required_times`, `ranking_rule` and ranked `destinations[]` with hourly predictions. 422 if no forecast hours match. |
 
 `HourlyPrediction` fields: `time`, `interval_start`, `score`, `risk_level`,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
@@ -18,10 +19,10 @@ from app.schemas.connectivity import (
     RecommendWindow,
 )
 from app.services.geospatial import (
-    REGION_CENTER,
     distance_miles,
     forecast_grid,
     load_candidates,
+    region_for,
     within_supported_region,
 )
 from app.services.prediction import forecast_source, model_info, predict_location
@@ -56,11 +57,12 @@ async def connectivity(
     latitude: float = Query(ge=-90, le=90),
     longitude: float = Query(ge=-180, le=180),
 ) -> ConnectivityResponse:
-    if not within_supported_region(latitude, longitude):
+    region = region_for(latitude, longitude)
+    if region is None:
         raise HTTPException(
             status_code=422,
-            detail=f"Coordinate is outside the supported region ({config.MAX_RADIUS_MILES:.0f} mi "
-            "from San Francisco).",
+            detail=f"Coordinate is outside the supported regions ({config.MAX_RADIUS_MILES:.0f} mi "
+            "from San Francisco or Los Angeles).",
         )
     key = coordinate_key(latitude, longitude)
     result = await weather_service(request).get_forecasts([key])
@@ -71,7 +73,10 @@ async def connectivity(
         latitude=latitude,
         longitude=longitude,
         ground_elevation_m=forecast.ground_elevation_m,
-        distance_from_region_center_miles=round(distance_miles(REGION_CENTER, (latitude, longitude)), 2),
+        region=region,
+        distance_from_region_center_miles=round(
+            distance_miles(config.REGION_CENTERS[region], (latitude, longitude)), 2
+        ),
         model=model_info(),
         forecast=forecast_source([forecast]),
         hourly=predict_location(forecast),
@@ -86,8 +91,10 @@ async def heatmap(
         ge=config.MIN_GRID_RESOLUTION_MILES,
         le=config.MAX_GRID_RESOLUTION_MILES,
     ),
+    region: Literal["san-francisco", "los-angeles"] = config.DEFAULT_REGION,
 ) -> HeatmapResponse:
-    grid = forecast_grid(REGION_CENTER, config.MAX_RADIUS_MILES, resolution_miles)
+    center = config.REGION_CENTERS[region]
+    grid = forecast_grid(center, config.MAX_RADIUS_MILES, resolution_miles)
     keys = [coordinate_key(point.latitude, point.longitude) for point in grid]
     result = await weather_service(request).get_forecasts(keys)
     if not result.forecasts:
@@ -115,7 +122,8 @@ async def heatmap(
             cloud_cover_pct=[hour.cloud_cover_pct if hour else None for hour in hours],
         ))
     return HeatmapResponse(
-        center=Coordinate(latitude=REGION_CENTER[0], longitude=REGION_CENTER[1]),
+        region=region,
+        center=Coordinate(latitude=center[0], longitude=center[1]),
         radius_miles=config.MAX_RADIUS_MILES,
         resolution_miles=resolution_miles,
         times=times,
@@ -128,7 +136,7 @@ async def heatmap(
 @router.post("/recommend", response_model=RecommendResponse)
 async def recommend(request: Request, body: RecommendRequest) -> RecommendResponse:
     if not within_supported_region(body.start.latitude, body.start.longitude):
-        raise HTTPException(status_code=422, detail="Starting location is outside the supported region.")
+        raise HTTPException(status_code=422, detail="Starting location is outside the supported regions (San Francisco or Los Angeles).")
     origin = (body.start.latitude, body.start.longitude)
     candidates = [
         candidate for candidate in load_candidates()

@@ -1,11 +1,14 @@
-import { isInDemoRegion, LA, MAX_RADIUS_MILES, SF } from "@/data/demo-forecast";
-import { distanceMiles, MAX_RADIUS_MILES, SF } from "@/utils/forecast";
+import { LA, MAX_RADIUS_MILES, regionFor, SF } from "@/utils/forecast";
 import type { GeographicCoordinate } from "@/types/connectivity";
 
 const coordinatesPattern = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*,\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))$/;
 export const originAreaError = `Choose a starting location within ${MAX_RADIUS_MILES} miles of San Francisco or Los Angeles.`;
 
 export const defaultOriginLabel = "San Francisco, CA";
+
+export function isSupportedOrigin(point: GeographicCoordinate) {
+  return regionFor(point) !== undefined;
+}
 
 export async function resolveStartingLocation(input: string, signal: AbortSignal) {
   const query = input.trim();
@@ -20,7 +23,7 @@ export async function resolveStartingLocation(input: string, signal: AbortSignal
   const coordinates = coordinatesPattern.exec(query);
   if (coordinates) {
     const point = { latitude: Number(coordinates[1]), longitude: Number(coordinates[2]) };
-    if (!isInDemoRegion(point)) throw new Error(originAreaError);
+    if (!isSupportedOrigin(point)) throw new Error(originAreaError);
     return { point, label: query };
   }
 
@@ -49,7 +52,7 @@ export async function resolveStartingLocation(input: string, signal: AbortSignal
     const [longitude, latitude] = geometry.coordinates;
     if (typeof longitude !== "number" || typeof latitude !== "number") continue;
     const point = { latitude, longitude };
-    if (!isInDemoRegion(point)) continue;
+    if (!isSupportedOrigin(point)) continue;
 
     const properties = "properties" in feature
       ? feature.properties as { name?: unknown; city?: unknown; housenumber?: unknown; street?: unknown } | null

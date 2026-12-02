@@ -1,6 +1,9 @@
-import type { GeographicCoordinate, HourlyPrediction, RiskLevel } from "@/types/connectivity";
+import type { GeographicCoordinate, HourlyPrediction, RegionId, RiskLevel } from "@/types/connectivity";
 
 export const SF: GeographicCoordinate = { latitude: 37.7749, longitude: -122.4194 };
+// City of Los Angeles biodiversity report, p. 14. Mirrors backend config.REGION_CENTERS.
+export const LA: GeographicCoordinate = { latitude: 34.0522, longitude: -118.2437 };
+export const REGION_CENTERS: Record<RegionId, GeographicCoordinate> = { "san-francisco": SF, "los-angeles": LA };
 export const MAX_RADIUS_MILES = 50;
 export const FORECAST_HORIZON_HOURS = 72;
 export const BAY_AREA_TIME_ZONE = "America/Los_Angeles";
@@ -63,6 +66,21 @@ export function distanceMiles(a: GeographicCoordinate, b: GeographicCoordinate) 
   const h = Math.sin(dLat / 2) ** 2
     + Math.cos(a.latitude * rad) * Math.cos(b.latitude * rad) * Math.sin(dLon / 2) ** 2;
   return 3958.8 * 2 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+
+/** Nearest supported region within MAX_RADIUS_MILES of the point, if any. */
+export function regionFor(point: GeographicCoordinate): RegionId | undefined {
+  if (!(Math.abs(point.latitude) <= 90 && Math.abs(point.longitude) <= 180)) return undefined;
+  let nearest: RegionId | undefined;
+  let nearestMiles = Infinity;
+  for (const [region, center] of Object.entries(REGION_CENTERS) as [RegionId, GeographicCoordinate][]) {
+    const miles = distanceMiles(center, point);
+    if (miles <= MAX_RADIUS_MILES && miles < nearestMiles) {
+      nearest = region;
+      nearestMiles = miles;
+    }
+  }
+  return nearest;
 }
 
 /** Index hourly predictions by timestamp so every view aligns to the same forecast hour. */

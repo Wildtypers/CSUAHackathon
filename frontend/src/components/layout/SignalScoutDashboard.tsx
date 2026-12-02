@@ -10,23 +10,11 @@ import { DataStatusBanner } from "@/components/map/DataStatusBanner";
 import { LayerMenu, MapLegend } from "@/components/map/MapControls";
 import { MethodologyModal } from "@/components/methodology/MethodologyModal";
 import { SearchSidebar } from "@/components/search/SearchSidebar";
-import {
-  customForecast,
-  defaultDates,
-  FORECAST_HORIZON_HOURS,
-  forecastGridResolution,
-  isInDemoRegion,
-  MAX_RADIUS_MILES,
-  SF,
-} from "@/data/demo-forecast";
-import { rankDemoDestinations, validateSearch } from "@/services/demo-recommendations";
-import { defaultOriginLabel, originAreaError, resolveStartingLocation } from "@/services/starting-location";
-import type { GeographicCoordinate, MapLayer, SearchPreferences } from "@/types/connectivity";
 import { useApiResource } from "@/hooks/useApiResource";
 import { DATA_MODE, fetchConnectivity, fetchHeatmap, fetchRecommendations } from "@/services/api";
-import { defaultOriginLabel, isSupportedOrigin, resolveStartingLocation } from "@/services/starting-location";
+import { defaultOriginLabel, isSupportedOrigin, originAreaError, resolveStartingLocation } from "@/services/starting-location";
 import type { GeographicCoordinate, MapLayer, RecommendRequest, SearchPreferences } from "@/types/connectivity";
-import { defaultDates, MAX_RADIUS_MILES, SF } from "@/utils/forecast";
+import { defaultDates, MAX_RADIUS_MILES, regionFor, SF } from "@/utils/forecast";
 
 const ConnectivityMap = dynamic(() => import("@/components/map/ConnectivityMap"), {
   ssr: false,
@@ -98,7 +86,9 @@ export default function SignalScoutDashboard() {
 
   // One shared forecast dataset: the heatmap defines the timeline, and every
   // view looks up backend-generated hourly predictions by timestamp.
-  const heatmap = useApiResource("heatmap", (signal) => fetchHeatmap(GRID_RESOLUTION_MILES, signal));
+  // The forecast grid covers the supported region containing the applied starting point.
+  const region = regionFor(appliedPreferences.start) ?? "san-francisco";
+  const heatmap = useApiResource(`heatmap:${region}`, (signal) => fetchHeatmap(GRID_RESOLUTION_MILES, region, signal));
   const recommendKey = JSON.stringify(appliedPreferences);
   const recommendations = useApiResource(recommendKey, (signal) => fetchRecommendations(toRequest(appliedPreferences), signal));
   const recommendData = recommendations.data;
@@ -167,7 +157,7 @@ export default function SignalScoutDashboard() {
   function pickOrigin(point: GeographicCoordinate) {
     setPickingOrigin(false);
     setLeftCollapsed(false);
-    if (!isInDemoRegion(point)) {
+    if (!isSupportedOrigin(point)) {
       setOriginError(originAreaError);
       return;
     }

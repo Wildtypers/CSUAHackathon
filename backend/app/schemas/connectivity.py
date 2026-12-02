@@ -92,6 +92,7 @@ class ConnectivityResponse(BaseModel):
     latitude: float
     longitude: float
     ground_elevation_m: float | None
+    region: str
     distance_from_region_center_miles: float
     sky_obstruction: Literal["unknown"] = "unknown"
     model: ModelInfo
@@ -113,6 +114,7 @@ class HeatmapCell(BaseModel):
 
 
 class HeatmapResponse(BaseModel):
+    region: str
     center: Coordinate
     radius_miles: float
     resolution_miles: float

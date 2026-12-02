@@ -13,7 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # --- Model identity -------------------------------------------------------
 MODEL_NAME = "starlink-rain-attenuation"
-MODEL_VERSION = "0.1.0"
+MODEL_VERSION = "0.2.0"
 
 # --- Starlink link assumptions (ITU-R P.838-3 inputs) ----------------------
 DOWNLINK_FREQUENCY_GHZ = 12.0
@@ -27,6 +27,16 @@ FALLBACK_RAIN_LAYER_DEPTH_KM = 2.0
 # ITU-R P.839-4: rain height h_R = h_0 + 0.36 km, where h_0 is the 0 °C
 # isotherm height. We substitute the forecast freezing-level height for h_0.
 RAIN_HEIGHT_OFFSET_KM = 0.36
+
+# --- Cloud liquid water assumptions (ITU-R P.840-7) -----------------------
+# Open-Meteo forecasts cloud cover fractions, not liquid water content. The
+# hourly columnar liquid water is estimated as the P.840 climatological reduced
+# liquid water exceeded CLOUD_EXCEEDANCE_PROBABILITY_PCT of an average year at
+# the location, scaled by the forecast low/mid cloud cover fraction. This
+# scaling is a SignalScout heuristic, not part of P.840.
+CLOUD_EXCEEDANCE_PROBABILITY_PCT = 1.0
+# P.840 evaluates the specific attenuation coefficient K_l at 0 °C.
+CLOUD_TEMPERATURE_C = 0.0
 
 # --- Provisional risk classification (score = rain signal power index) ----
 # score >= minimum -> label. Scores below the last band are "High".
@@ -48,8 +58,16 @@ INSTALLATION_WIND_WARNING_MPH = 25.0  # Beaufort 6 ("strong breeze") lower bound
 FREEZING_TEMPERATURE_F = 32.0
 
 # --- Geographic scope -----------------------------------------------------
-REGION_CENTER_LATITUDE = 37.7749
-REGION_CENTER_LONGITUDE = -122.4194
+# Supported regions: every point within MAX_RADIUS_MILES of one of these
+# centers. San Francisco is the default region.
+# Los Angeles reference point: City of Los Angeles biodiversity report, p. 14
+# (https://sanitation.lacity.gov/cs/groups/public/documents/document/y250/mdi0/~edisp/cnt024743.pdf#page=14).
+REGION_CENTERS: dict[str, tuple[float, float]] = {
+    "san-francisco": (37.7749, -122.4194),
+    "los-angeles": (34.0522, -118.2437),
+}
+DEFAULT_REGION = "san-francisco"
+REGION_CENTER_LATITUDE, REGION_CENTER_LONGITUDE = REGION_CENTERS[DEFAULT_REGION]
 MAX_RADIUS_MILES = 50.0
 DEFAULT_GRID_RESOLUTION_MILES = 10.0
 MIN_GRID_RESOLUTION_MILES = 5.0
@@ -70,6 +88,8 @@ OPEN_METEO_HOURLY_VARIABLES: tuple[str, ...] = (
     "weather_code",
     "precipitation_probability",
     "cloud_cover",
+    "cloud_cover_low",
+    "cloud_cover_mid",
     "temperature_2m",
     "relative_humidity_2m",
     "wind_speed_10m",

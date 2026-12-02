@@ -50,8 +50,17 @@ def test_connectivity_returns_valid_schema(client):
 
 
 def test_connectivity_rejects_coordinates_outside_region(client):
-    response = client.get("/api/connectivity", params={"latitude": 34.05, "longitude": -118.24})
+    # Fresno lies outside both the San Francisco and Los Angeles regions.
+    response = client.get("/api/connectivity", params={"latitude": 36.7378, "longitude": -119.7871})
     assert response.status_code == 422
+
+
+def test_connectivity_accepts_los_angeles(client):
+    response = client.get("/api/connectivity", params={"latitude": 34.05, "longitude": -118.24})
+    assert response.status_code == 200, response.text
+    data = ConnectivityResponse.model_validate(response.json())
+    assert data.region == "los-angeles"
+    assert data.distance_from_region_center_miles < 1
 
 
 def test_connectivity_rejects_invalid_coordinates(client):
@@ -90,6 +99,69 @@ def test_recommend_ranks_destinations(client):
     keys = [(-d.minimum_score, -d.average_score, d.distance_miles) for d in ranked]
     assert keys == sorted(keys)
     assert all(d.distance_miles <= 30 for d in data.destinations)
+
+
+def test_heatmap_defaults_to_san_francisco(client):
+    data = HeatmapResponse.model_validate(client.get("/api/heatmap").json())
+    assert data.region == "san-francisco"
+    assert (data.center.latitude, data.center.longitude) == (37.7749, -122.4194)
+
+
+def test_heatmap_los_angeles_region(client):
+    response = client.get("/api/heatmap", params={"region": "los-angeles"})
+    assert response.status_code == 200, response.text
+    data = HeatmapResponse.model_validate(response.json())
+    assert data.region == "los-angeles"
+    assert (data.center.latitude, data.center.longitude) == (34.0522, -118.2437)
+    assert 50 <= len(data.cells) <= 100
+    assert all(33 < cell.latitude < 35 for cell in data.cells)
+    # Every grid point is scored for every forecast hour.
+    assert all(cell.available for cell in data.cells)
+    assert all(len(cell.scores) == len(data.times) == 72 for cell in data.cells)
+    assert all(score is not None for cell in data.cells for score in cell.scores)
+
+
+def test_heatmap_rejects_unknown_region(client):
+    assert client.get("/api/heatmap", params={"region": "sacramento"}).status_code == 422
+
+
+def test_recommend_from_los_angeles(client):
+    tomorrow = (datetime.now(UTC) + timedelta(days=1)).date().isoformat()
+    response = client.post("/api/recommend", json={
+        "start": {"latitude": 34.0522, "longitude": -118.2437},
+        "start_date": tomorrow, "end_date": tomorrow, "start_hour": 9, "end_hour": 17,
+    })
+    assert response.status_code == 200, response.text
+    data = RecommendResponse.model_validate(response.json())
+    assert len(data.destinations) == 23
+    assert all(d.latitude < 35 and d.distance_miles <= 50 for d in data.destinations)
+    # Every LA destination gets a trip score and a score for each hour.
+    assert all(d.data_complete and d.rank is not None for d in data.destinations)
+    assert all(d.average_score is not None and d.minimum_score is not None for d in data.destinations)
+    assert all(hour.score is not None for d in data.destinations for hour in d.hourly)
+
+
+@pytest.mark.parametrize("latitude, longitude", [
+    (34.0195, -118.4912),  # Santa Monica
+    (34.1478, -118.1445),  # Pasadena
+    (33.7701, -118.1937),  # Long Beach
+])
+def test_connectivity_scores_los_angeles_points(client, latitude, longitude):
+    response = client.get("/api/connectivity", params={"latitude": latitude, "longitude": longitude})
+    assert response.status_code == 200, response.text
+    data = ConnectivityResponse.model_validate(response.json())
+    assert data.region == "los-angeles"
+    assert len(data.hourly) == 72
+    assert all(hour.score is not None for hour in data.hourly)
+
+
+def test_recommend_rejects_origin_outside_regions(client):
+    tomorrow = (datetime.now(UTC) + timedelta(days=1)).date().isoformat()
+    response = client.post("/api/recommend", json={
+        "start": {"latitude": 36.7378, "longitude": -119.7871},
+        "start_date": tomorrow, "end_date": tomorrow, "start_hour": 9, "end_hour": 17,
+    })
+    assert response.status_code == 422
 
 
 def test_recommend_validates_window(client):

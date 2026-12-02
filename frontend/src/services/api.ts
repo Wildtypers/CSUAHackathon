@@ -7,6 +7,7 @@ import type {
   HeatmapResponse,
   RecommendRequest,
   RecommendResponse,
+  RegionId,
 } from "@/types/connectivity";
 import { demoConnectivity, demoHeatmap, demoRecommendations } from "./demo-service";
 
@@ -47,9 +48,10 @@ async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSi
   return await response.json() as T;
 }
 
-export function fetchHeatmap(resolutionMiles: number, signal?: AbortSignal): Promise<HeatmapResponse> {
-  if (DATA_MODE === "demo") return demoHeatmap(resolutionMiles);
-  return request(`/api/heatmap?resolution_miles=${encodeURIComponent(resolutionMiles)}`, {}, signal);
+export function fetchHeatmap(resolutionMiles: number, region: RegionId, signal?: AbortSignal): Promise<HeatmapResponse> {
+  if (DATA_MODE === "demo") return demoHeatmap(resolutionMiles, region);
+  const params = new URLSearchParams({ resolution_miles: String(resolutionMiles), region });
+  return request(`/api/heatmap?${params}`, {}, signal);
 }
 
 export function fetchConnectivity(point: GeographicCoordinate, signal?: AbortSignal): Promise<ConnectivityResponse> {

@@ -36,6 +36,8 @@ EXPECTED_UNITS: dict[str, set[str]] = {
     "freezing_level_height": {"m"},
     "precipitation_probability": {"%"},
     "cloud_cover": {"%"},
+    "cloud_cover_low": {"%"},
+    "cloud_cover_mid": {"%"},
     "relative_humidity_2m": {"%"},
     "temperature_2m": {"°F"},
     "wind_speed_10m": {"mp/h", "mph"},
@@ -64,6 +66,8 @@ class HourlyWeather:
     temperature_f: float | None
     relative_humidity_pct: float | None
     wind_speed_mph: float | None
+    cloud_cover_low_pct: float | None = None  # clouds and fog below ~3 km
+    cloud_cover_mid_pct: float | None = None  # clouds at ~3–8 km
 
 
 @dataclass(frozen=True)
@@ -158,6 +162,8 @@ def parse_location_forecast(payload: dict[str, Any], fetched_at: datetime) -> Lo
             temperature_f=finite_or_none(columns["temperature_2m"][index]),
             relative_humidity_pct=_percentage(columns["relative_humidity_2m"][index]),
             wind_speed_mph=_non_negative(columns["wind_speed_10m"][index]),
+            cloud_cover_low_pct=_percentage(columns["cloud_cover_low"][index]),
+            cloud_cover_mid_pct=_percentage(columns["cloud_cover_mid"][index]),
         )
         for index in range(length)
     )

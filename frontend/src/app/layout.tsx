@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "SignalScout",
-  description: "Explore forecast weather-related Starlink suitability across the San Francisco Bay Area.",
+  description: "Explore forecast weather-related Starlink suitability around San Francisco and Los Angeles.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

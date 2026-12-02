@@ -75,10 +75,14 @@ export interface HourlyPrediction {
   warnings: WeatherWarning[];
 }
 
+/** Supported region ids, matching backend config.REGION_CENTERS. */
+export type RegionId = "san-francisco" | "los-angeles";
+
 export interface ConnectivityResponse {
   latitude: number;
   longitude: number;
   ground_elevation_m: number | null;
+  region: RegionId;
   distance_from_region_center_miles: number;
   sky_obstruction: "unknown";
   model: ModelInfo;
@@ -100,6 +104,7 @@ export interface HeatmapCell {
 }
 
 export interface HeatmapResponse {
+  region: RegionId;
   center: GeographicCoordinate;
   radius_miles: number;
   resolution_miles: number;

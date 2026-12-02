@@ -25,8 +25,18 @@ def distance_miles(a: tuple[float, float], b: tuple[float, float]) -> float:
     return 2 * config.EARTH_RADIUS_MILES * math.asin(math.sqrt(min(1.0, h)))
 
 
+def region_for(latitude: float, longitude: float) -> str | None:
+    """Id of the nearest supported region containing the point, or None."""
+    distances = {
+        region: distance_miles(center, (latitude, longitude))
+        for region, center in config.REGION_CENTERS.items()
+    }
+    region = min(distances, key=distances.__getitem__)
+    return region if distances[region] <= config.MAX_RADIUS_MILES else None
+
+
 def within_supported_region(latitude: float, longitude: float) -> bool:
-    return distance_miles(REGION_CENTER, (latitude, longitude)) <= config.MAX_RADIUS_MILES
+    return region_for(latitude, longitude) is not None
 
 
 @dataclass(frozen=True)

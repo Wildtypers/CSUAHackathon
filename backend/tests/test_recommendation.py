@@ -5,6 +5,7 @@ from app.services.geospatial import (
     distance_miles,
     forecast_grid,
     load_candidates,
+    region_for,
     within_supported_region,
 )
 from app.services.prediction import predict_location
@@ -50,6 +51,18 @@ def test_distance_is_haversine_miles():
     assert 7.5 < distance_miles(SF, (37.8053, -122.2725)) < 9
     assert within_supported_region(37.8053, -122.2725)
     assert not within_supported_region(38.5816, -121.4944)  # Sacramento
+
+
+def test_los_angeles_region_is_supported():
+    assert region_for(34.0522, -118.2437) == "los-angeles"
+    assert region_for(33.7701, -118.1937) == "los-angeles"  # Long Beach
+    assert region_for(37.8053, -122.2725) == "san-francisco"
+    assert region_for(36.7378, -119.7871) is None  # Fresno
+
+
+def test_candidates_cover_both_regions():
+    regions = {region_for(c.latitude, c.longitude) for c in load_candidates()}
+    assert regions == {"san-francisco", "los-angeles"}
 
 
 def test_grid_has_50_to_100_points_within_radius():
