@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ComparisonModal } from "@/components/comparison/ComparisonModal";
 import { ForecastTimeline } from "@/components/forecast/ForecastTimeline";
 import { Navbar } from "@/components/layout/Navbar";
@@ -18,6 +18,7 @@ import {
   SF,
 } from "@/data/demo-forecast";
 import { rankDemoDestinations, validateSearch } from "@/services/demo-recommendations";
+import { defaultOriginLabel, isSupportedOrigin, resolveStartingLocation } from "@/services/starting-location";
 import type { GeographicCoordinate, MapLayer, SearchPreferences } from "@/types/connectivity";
 
 const ConnectivityMap = dynamic(() => import("@/components/map/ConnectivityMap"), {
@@ -41,6 +42,12 @@ function initialPreferences(): SearchPreferences {
 export default function SignalScoutDashboard() {
   const [preferences, setPreferences] = useState(initialPreferences);
   const [appliedPreferences, setAppliedPreferences] = useState(preferences);
+  const [originInput, setOriginInput] = useState(defaultOriginLabel);
+  const [originLabel, setOriginLabel] = useState(defaultOriginLabel);
+  const [originLoading, setOriginLoading] = useState(false);
+  const [originError, setOriginError] = useState<string>();
+  const originRequest = useRef<AbortController | null>(null);
+  const [pickingOrigin, setPickingOrigin] = useState(false);
   const [searchError, setSearchError] = useState<string>();
   const [searching, startSearch] = useTransition();
   const [selection, setSelection] = useState<{ point: GeographicCoordinate; id?: string }>();
@@ -62,7 +69,7 @@ export default function SignalScoutDashboard() {
   ), [rankedDestinations, appliedPreferences.radius]);
   const selectedItem = rankedDestinations.find((item) => item.id === selection?.id);
   const selectedForecast = useMemo(() => selectedItem?.forecast
-    ?? (selection ? customForecast(selection.point) : []), [selectedItem, selection]);
+    ?? (selection ? customForecast(selection.point, appliedPreferences.start) : []), [selectedItem, selection, appliedPreferences.start]);
   const comparison = rankedDestinations.filter((item) => compareIds.includes(item.id));
 
   useEffect(() => {
@@ -78,10 +85,72 @@ export default function SignalScoutDashboard() {
     setRightCollapsed(false);
   }, []);
 
+  useEffect(() => () => originRequest.current?.abort(), []);
+
+  function changeOrigin(value: string) {
+    originRequest.current?.abort();
+    originRequest.current = null;
+    setOriginLoading(false);
+    setOriginInput(value);
+    setOriginError(undefined);
+  }
+
+  function toggleOriginPicker() {
+    changeOrigin(originInput);
+    setPickingOrigin(!pickingOrigin);
+    if (!pickingOrigin && window.matchMedia("(max-width: 900px)").matches) {
+      setLeftCollapsed(true);
+    }
+  }
+
+  function applyOrigin(point: GeographicCoordinate, label: string, filters: SearchPreferences) {
+    const previous = appliedPreferences.start;
+    const moved = point.latitude !== previous.latitude || point.longitude !== previous.longitude;
+    setOriginLabel(label);
+    setOriginInput(label);
+    setOriginError(undefined);
+    setPickingOrigin(false);
+    if (moved) setSelection(undefined);
+    setAppliedPreferences({ ...filters, start: moved ? point : previous });
+  }
+
+  function pickOrigin(point: GeographicCoordinate) {
+    setPickingOrigin(false);
+    setLeftCollapsed(false);
+    if (!isSupportedOrigin(point)) {
+      setOriginError(`Choose a starting location within ${MAX_RADIUS_MILES} miles of San Francisco.`);
+      return;
+    }
+    applyOrigin(point, `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`, appliedPreferences);
+  }
+
+  async function submitOrigin(filters: SearchPreferences) {
+    if (originRequest.current) return;
+    if (originInput.trim() === originLabel) {
+      applyOrigin(appliedPreferences.start, originLabel, filters);
+      return;
+    }
+    const request = new AbortController();
+    originRequest.current = request;
+    setOriginLoading(true);
+    setOriginError(undefined);
+    try {
+      const { point, label } = await resolveStartingLocation(originInput, request.signal);
+      if (!request.signal.aborted) applyOrigin(point, label, filters);
+    } catch (error) {
+      if (!request.signal.aborted && error instanceof Error) setOriginError(error.message);
+    } finally {
+      if (originRequest.current === request) {
+        originRequest.current = null;
+        setOriginLoading(false);
+      }
+    }
+  }
+
   function findLocations() {
     const error = validateSearch(preferences);
     setSearchError(error);
-    if (!error) startSearch(() => setAppliedPreferences(preferences));
+    if (!error) startSearch(() => submitOrigin(preferences));
   }
 
   function toggleCompare(id: string) {
@@ -104,9 +173,17 @@ export default function SignalScoutDashboard() {
       <main className="workspace">
         <SearchSidebar
           preferences={preferences}
+          originInput={originInput}
+          originLabel={originLabel}
+          originLoading={originLoading}
+          originError={originError}
+          onSubmitOrigin={() => void submitOrigin(appliedPreferences)}
+          pickingOrigin={pickingOrigin}
+          onOriginChange={changeOrigin}
+          onPickOrigin={toggleOriginPicker}
           recommendations={recommendations}
           selectedId={selection?.id}
-          loading={searching}
+          loading={searching || originLoading}
           error={searchError}
           collapsed={leftCollapsed}
           onCollapse={() => setLeftCollapsed((value) => !value)}
@@ -121,6 +198,9 @@ export default function SignalScoutDashboard() {
             hour={hour}
             selectedId={selection?.id}
             destinations={recommendations}
+            origin={appliedPreferences.start}
+            pickingOrigin={pickingOrigin}
+            onPickOrigin={pickOrigin}
             radius={appliedPreferences.radius}
             layer={layer}
             showForecastGrid={showForecastGrid}
