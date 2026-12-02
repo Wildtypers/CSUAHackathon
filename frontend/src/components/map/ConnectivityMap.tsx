@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Map as MapLibreMap, Marker, setWorkerUrl } from "maplibre-gl";
 import type { GeoJSONSource, LngLat } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs";
 import type { Feature, FeatureCollection, Polygon } from "geojson";
 import { Crosshair, Layers3, LocateFixed, Maximize2, Minus, Plus } from "lucide-react";
-import { buildForecastGrid, scoreColor, SF } from "@/data/demo-forecast";
-import type { DestinationRecommendation, GeographicCoordinate, GridCell, MapLayer } from "@/types/connectivity";
+import type { DestinationRecommendation, GeographicCoordinate, HeatmapCell, MapLayer } from "@/types/connectivity";
+import { formatScore, hourAt, scoreColor, SF, UNKNOWN_COLOR } from "@/utils/forecast";
 import { weatherLayerColor } from "./map-layer-styles";
 
 const darkStyle = "https://tiles.openfreemap.org/styles/dark";
@@ -21,11 +21,10 @@ const mapContextLost = "The browser paused map rendering. Waiting for it to reco
 
 interface Props {
   destinations: readonly DestinationRecommendation[];
-  hour: number;
+  cells: readonly HeatmapCell[];
+  hourIndex: number;
+  selectedTime?: string;
   selectedId?: string;
-  origin: GeographicCoordinate;
-  pickingOrigin: boolean;
-  onPickOrigin: (point: GeographicCoordinate) => void;
   radius: number;
   layer: MapLayer;
   showForecastGrid: boolean;
@@ -42,22 +41,27 @@ interface DestinationMarker {
   destination: DestinationRecommendation;
 }
 
-function gridGeoJson(cells: readonly GridCell[], hour: number, layer: MapLayer): FeatureCollection<Polygon> {
+const layerValues = {
+  suitability: "scores",
+  precipitation: "precipitation_probability_pct",
+  clouds: "cloud_cover_pct",
+} as const satisfies Record<MapLayer, keyof HeatmapCell>;
+
+function gridGeoJson(cells: readonly HeatmapCell[], hourIndex: number, layer: MapLayer): FeatureCollection<Polygon> {
   return {
     type: "FeatureCollection",
     features: cells.map((cell) => {
-      const value = cell.forecast[hour]?.[layer === "suitability" ? "score" : layer];
-      const color = value === undefined ? "#64748B" : layer === "suitability" ? scoreColor(value) : weatherLayerColor(value);
+      const value = cell[layerValues[layer]][hourIndex] ?? null;
+      const color = value === null ? UNKNOWN_COLOR : layer === "suitability" ? scoreColor(value) : weatherLayerColor(value);
       return {
         type: "Feature",
         properties: {
-          value: value ?? null,
+          value,
           color,
-          provider: cell.provider,
-          resolutionMiles: cell.resolutionMiles,
-          latitude: cell.center.latitude,
-          longitude: cell.center.longitude,
-          forecastHour: hour,
+          available: cell.available,
+          latitude: cell.latitude,
+          longitude: cell.longitude,
+          forecastHour: hourIndex,
         },
         geometry: { type: "Polygon", coordinates: [cell.polygon] },
       };
@@ -65,13 +69,13 @@ function gridGeoJson(cells: readonly GridCell[], hour: number, layer: MapLayer):
   };
 }
 
-function circleGeoJson(center: GeographicCoordinate, radiusMiles: number): Feature<Polygon> {
+function circleGeoJson(radiusMiles: number): Feature<Polygon> {
   const points = 80;
   const coords = Array.from({ length: points + 1 }, (_, index) => {
     const angle = index / points * Math.PI * 2;
     return [
-      center.longitude + Math.cos(angle) * radiusMiles / (69 * Math.cos(center.latitude * Math.PI / 180)),
-      center.latitude + Math.sin(angle) * radiusMiles / 69,
+      SF.longitude + Math.cos(angle) * radiusMiles / (69 * Math.cos(SF.latitude * Math.PI / 180)),
+      SF.latitude + Math.sin(angle) * radiusMiles / 69,
     ];
   });
   coords[points] = coords[0];
@@ -106,35 +110,33 @@ function improveDarkStyleContrast(map: MapLibreMap) {
   }
 }
 
-export default function ConnectivityMap({ destinations, hour, selectedId, origin, pickingOrigin, onPickOrigin, radius, layer, showForecastGrid, showDestinations, onSelect, onLayerToggle }: Props) {
+export default function ConnectivityMap({
+  destinations, cells, hourIndex, selectedTime, selectedId, radius, layer, showForecastGrid, showDestinations, onSelect, onLayerToggle,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markersRef = useRef<DestinationMarker[]>([]);
   const [status, setStatus] = useState<string | null>(mapLoading);
-  const forecastCells = useMemo(() => buildForecastGrid(origin, radius), [origin, radius]);
   const selectedDestination = destinations.find((destination) => destination.id === selectedId);
 
   const selectCoordinate = useEffectEvent((point: LngLat) => {
     const { lat, lng } = point.wrap();
-    const coordinate = { latitude: lat, longitude: lng };
-    if (pickingOrigin) onPickOrigin(coordinate);
-    else onSelect(coordinate);
+    onSelect({ latitude: lat, longitude: lng });
   });
   const selectDestination = useEffectEvent((destination: DestinationRecommendation) => {
-    if (pickingOrigin) onPickOrigin(destination);
-    else onSelect(destination, destination.id);
+    onSelect(destination, destination.id);
   });
   const addOverlays = useEffectEvent((map: MapLibreMap) => {
     const radiusSource = map.getSource<GeoJSONSource>("radius");
     if (radiusSource) {
-      radiusSource.setData(circleGeoJson(origin, radius));
+      radiusSource.setData(circleGeoJson(radius));
     } else {
-      map.addSource("radius", { type: "geojson", data: circleGeoJson(origin, radius) });
+      map.addSource("radius", { type: "geojson", data: circleGeoJson(radius) });
       map.addLayer({ id: "radius-fill", type: "fill", source: "radius", paint: { "fill-color": "#38BDF8", "fill-opacity": 0.025 } });
       map.addLayer({ id: "radius-line", type: "line", source: "radius", paint: { "line-color": "#38BDF8", "line-opacity": 0.45, "line-width": 1.2, "line-dasharray": [3, 3] } });
     }
 
-    const gridData = gridGeoJson(forecastCells, hour, layer);
+    const gridData = gridGeoJson(cells, hourIndex, layer);
     const visibility = showForecastGrid ? "visible" : "none";
     const gridSource = map.getSource<GeoJSONSource>("suitability");
     if (gridSource) {
@@ -228,30 +230,12 @@ export default function ConnectivityMap({ destinations, hour, selectedId, origin
   }, []);
 
   useEffect(() => {
-    mapRef.current?.getSource<GeoJSONSource>("radius")?.setData(circleGeoJson(origin, radius));
-  }, [origin, radius]);
+    mapRef.current?.getSource<GeoJSONSource>("radius")?.setData(circleGeoJson(radius));
+  }, [radius]);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    const center: [number, number] = [origin.longitude, origin.latitude];
-    const markerElement = document.createElement("div");
-    markerElement.className = "map-origin-marker";
-    markerElement.setAttribute("role", "img");
-    markerElement.setAttribute("aria-label", "Starting location");
-    markerElement.title = "Starting location";
-    const marker = new Marker({ element: markerElement }).setLngLat(center).addTo(map);
-    const current = map.getCenter();
-    if (current.lng !== origin.longitude || current.lat !== origin.latitude) {
-      map.easeTo({ center, zoom: initialZoom, duration: 700 });
-    }
-    return () => { marker.remove(); };
-  }, [origin]);
-
-  useEffect(() => {
-    mapRef.current?.getSource<GeoJSONSource>("suitability")?.setData(gridGeoJson(forecastCells, hour, layer));
-  }, [forecastCells, hour, layer]);
+    mapRef.current?.getSource<GeoJSONSource>("suitability")?.setData(gridGeoJson(cells, hourIndex, layer));
+  }, [cells, hourIndex, layer]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -291,16 +275,16 @@ export default function ConnectivityMap({ destinations, hour, selectedId, origin
 
   useEffect(() => {
     for (const { anchor, button, scoreLabel, destination } of markersRef.current) {
-      const score = destination.forecast[hour]?.score ?? destination.score;
+      const score = hourAt(destination.hourly, selectedTime)?.score ?? null;
       const selected = destination.id === selectedId;
       anchor.classList.toggle("is-selected", selected);
       button.classList.toggle("is-selected", selected);
       button.style.setProperty("--marker-color", scoreColor(score));
-      button.setAttribute("aria-label", `Select ${destination.name}, simulated score ${score}`);
+      button.setAttribute("aria-label", `Select ${destination.name}, hourly suitability ${score === null ? "unknown" : formatScore(score)}`);
       button.setAttribute("aria-pressed", String(selected));
-      scoreLabel.replaceChildren(String(score));
+      scoreLabel.replaceChildren(formatScore(score));
     }
-  }, [destinations, hour, selectedId, showDestinations]);
+  }, [destinations, selectedTime, selectedId, showDestinations]);
 
   useEffect(() => {
     if (selectedDestination) {
@@ -308,7 +292,7 @@ export default function ConnectivityMap({ destinations, hour, selectedId, origin
     }
   }, [selectedDestination]);
 
-  const recenter = () => mapRef.current?.easeTo({ center: [origin.longitude, origin.latitude], zoom: initialZoom, duration: 700 });
+  const recenter = () => mapRef.current?.easeTo({ center: mapCenter, zoom: initialZoom, duration: 700 });
   const toggleFullscreen = async () => {
     try {
       if (document.fullscreenElement) {
@@ -322,17 +306,17 @@ export default function ConnectivityMap({ destinations, hour, selectedId, origin
   };
 
   return (
-    <div className={`map-wrap${pickingOrigin ? " is-picking-origin" : ""}`}>
+    <div className="map-wrap">
       <div ref={containerRef} className="map-canvas" role="region" aria-label="Bay Area connectivity map" />
       <div className="map-tools">
         <button type="button" onClick={() => mapRef.current?.zoomIn()} aria-label="Zoom in"><Plus size={16} /></button>
         <button type="button" onClick={() => mapRef.current?.zoomOut()} aria-label="Zoom out"><Minus size={16} /></button>
         <span />
-        <button type="button" onClick={recenter} aria-label="Recenter on starting location"><LocateFixed size={16} /></button>
+        <button type="button" onClick={recenter} aria-label="Recenter on San Francisco"><LocateFixed size={16} /></button>
         <button type="button" onClick={toggleFullscreen} aria-label="Toggle fullscreen"><Maximize2 size={16} /></button>
       </div>
       <button type="button" className="layer-trigger" onClick={onLayerToggle}><Layers3 size={15} /> Layers</button>
-      {!status && <div className="map-hint"><Crosshair size={13} /> {pickingOrigin ? "Click the map to set the starting point" : "Click anywhere to assess a coordinate"}</div>}
+      {!status && <div className="map-hint"><Crosshair size={13} /> Click anywhere to assess a coordinate</div>}
       {status && <div className="map-status" role="status">{status}</div>}
     </div>
   );
