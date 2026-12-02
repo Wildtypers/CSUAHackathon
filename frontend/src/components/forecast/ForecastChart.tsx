@@ -3,14 +3,15 @@ import {
   CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { FORECAST_HORIZON_HOURS, formatBayAreaTime, scoreColor } from "@/data/demo-forecast";
-import type { HourlyConnectivityForecast } from "@/types/connectivity";
+import type { HourlyPrediction } from "@/types/connectivity";
+import { formatBayAreaTime, formatScore, formatValue, indexByTime, scoreColor } from "@/utils/forecast";
 
 interface ForecastChartProps {
-  data: HourlyConnectivityForecast[];
-  hour: number;
+  data: readonly HourlyPrediction[];
+  times: readonly string[];
+  hourIndex: number;
   color?: string;
-  requiredHours?: number[];
+  requiredTimes?: readonly string[];
 }
 
 function requiredHourRanges(hours: number[]) {

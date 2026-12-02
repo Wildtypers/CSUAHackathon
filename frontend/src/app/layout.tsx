@@ -4,12 +4,14 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "SignalScout",
-  description: "Explore simulated Starlink weather suitability around San Francisco and Los Angeles.",
+  description: "Explore forecast weather-related Starlink suitability across the San Francisco Bay Area.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en">
+    // Browser extensions (e.g. "one sec") inject attributes on <html> before hydration.
+    // This only silences attribute mismatches on this element, not its children.
+    <html lang="en" suppressHydrationWarning>
       <body>{children}</body>
     </html>
   );

@@ -1,11 +1,14 @@
-import type {
-  GeographicCoordinate,
-  GridCell,
-  HourlyConnectivityForecast,
-  Location,
-  RiskLevel,
-  SearchPreferences,
-} from "@/types/connectivity";
+// Deterministic simulated forecasts. Used only when NEXT_PUBLIC_DATA_MODE=demo.
+// These values are not weather forecasts and are never used as a live fallback.
+import type { GeographicCoordinate, HeatmapCell, HourlyPrediction } from "@/types/connectivity";
+import {
+  BAY_AREA_TIME_ZONE,
+  distanceMiles,
+  FORECAST_HORIZON_HOURS,
+  MAX_RADIUS_MILES,
+  riskFor,
+  SF,
+} from "@/utils/forecast";
 import californiaCampgrounds from "./californiaCampgrounds.json";
 
 export const SF: GeographicCoordinate = { latitude: 37.7749, longitude: -122.4194 };
@@ -14,6 +17,8 @@ export const MAX_RADIUS_MILES = 50;
 export const FORECAST_HORIZON_HOURS = 72;
 export const BAY_AREA_TIME_ZONE = "America/Los_Angeles";
 const HOUR_MS = 3_600_000;
+const forecastStart = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
+const hourFormat = new Intl.DateTimeFormat("en-US", { timeZone: BAY_AREA_TIME_ZONE, hour: "2-digit", hourCycle: "h23" });
 
 // The demo starts on a whole hour and keeps the timeline fixed until reload.
 export const forecastStart = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
@@ -93,33 +98,49 @@ export function riskFor(score: number): RiskLevel {
 export function scoreColor(score: number) {
   return (scoreBands.find(({ minimum }) => score >= minimum) ?? highRisk).color;
 }
+export const demoTimes = Array.from({ length: FORECAST_HORIZON_HOURS }, (_, index) =>
+  new Date(forecastStart + (index + 1) * HOUR_MS).toISOString());
 
 function locationSeed(id: string) {
   return Array.from(id).reduce((sum, char) => sum + char.charCodeAt(0), 0);
 }
 
-const times = Array.from({ length: FORECAST_HORIZON_HOURS + 1 }, (_, hour) => {
-  const date = forecastDate(hour);
-  return { hour, date, dateKey: forecastDateKey(date), localHour: Number(hourFormat.format(date)) };
-});
-
-function buildForecast(location: Location): HourlyConnectivityForecast[] {
-  const seed = locationSeed(location.id);
-  return times.map(({ hour, date, localHour }) => {
+function buildForecast(id: string, distancePenalty = 0): HourlyPrediction[] {
+  const seed = locationSeed(id);
+  const baseScore = 68 + seed % 29;
+  return demoTimes.map((time, hour) => {
+    const localHour = Number(hourFormat.format(new Date(time)));
     const wave = Math.sin((hour + seed % 11) / 6) * 7;
     const daily = Math.cos((localHour - 13) / 12 * Math.PI) * 3;
     const rain = (hour + seed) % 37 > 30 ? 1 + ((hour + seed) % 7) * 0.45 : 0;
-    const score = Math.max(38, Math.min(99, Math.round(location.baseScore + wave + daily - rain * 9)));
+    const score = Math.max(35, Math.min(99, Math.round(baseScore + wave + daily - rain * 9) - distancePenalty));
     return {
-      hour,
-      date,
+      time,
+      interval_start: new Date(Date.parse(time) - HOUR_MS).toISOString(),
       score,
-      rain: Number(rain.toFixed(1)),
-      precipitation: Math.min(96, Math.round(rain * 23 + Math.max(0, 45 - score))),
-      clouds: Math.min(98, Math.max(12, Math.round(30 + wave * 3 + rain * 13))),
-      temperature: Math.round(57 + Math.sin((localHour - 7) / 24 * Math.PI * 2) * 8 + seed % 4),
-      wind: Math.round(5 + Math.abs(wave) + seed % 5),
-      snowfall: 0,
+      risk_level: riskFor(score),
+      data_status: "ok",
+      rain_rate_mm_per_h: Number(rain.toFixed(1)),
+      rain_mm: Number(rain.toFixed(1)),
+      showers_mm: 0,
+      snowfall_cm: 0,
+      precipitation_probability_pct: Math.min(96, Math.round(rain * 23 + Math.max(0, 45 - score))),
+      cloud_cover_pct: Math.min(98, Math.max(12, Math.round(30 + wave * 3 + rain * 13))),
+      temperature_f: Math.round(57 + Math.sin((localHour - 7) / 24 * Math.PI * 2) * 8 + seed % 4),
+      relative_humidity_pct: null,
+      wind_speed_mph: Math.round(5 + Math.abs(wave) + seed % 5),
+      weather_code: null,
+      freezing_level_height_m: null,
+      rain_height_km: null,
+      rain_layer_depth_km: null,
+      rain_layer_source: null,
+      path_length_km: null,
+      downlink_specific_attenuation_db_per_km: null,
+      uplink_specific_attenuation_db_per_km: null,
+      downlink_attenuation_db: null,
+      uplink_attenuation_db: null,
+      attenuation_db: null,
+      warnings: [],
     };
   });
 }
@@ -150,9 +171,12 @@ export function requiredForecastHours(forecast: HourlyConnectivityForecast[], pr
 export function hasRequiredForecastHours(preferences: RequiredWindow) {
   return times.some((time) => isRequiredHour(time, preferences));
 }
+  .filter((location) => distanceMiles(SF, location) <= MAX_RADIUS_MILES)
+  .map(({ id, name, latitude, longitude }) => ({ id, name, latitude, longitude, hourly: buildForecast(id) }));
 
-function nearestLocation(point: GeographicCoordinate) {
-  let nearest: (typeof demoLocations)[number] | undefined;
+/** Nearest demo location's simulated series, reduced ~0.18 points per mile of separation. */
+export function demoForecastAt(point: GeographicCoordinate): HourlyPrediction[] {
+  let nearest = demoLocations[0];
   let distance = Infinity;
   for (const location of demoLocations) {
     const miles = distanceMiles(point, location);
@@ -161,56 +185,33 @@ function nearestLocation(point: GeographicCoordinate) {
       distance = miles;
     }
   }
-  return { nearest, distance };
+  return nearest ? buildForecast(nearest.id, Math.round(distance * 0.18)) : [];
 }
 
-export function forecastGridResolution(radiusMiles: number) {
-  return Math.max(5, Math.ceil(radiusMiles / 30));
-}
-
-function estimateAtPoint(point: GeographicCoordinate): HourlyConnectivityForecast[] {
-  const { nearest, distance } = nearestLocation(point);
-  const distancePenalty = Math.round(distance * 0.18);
-  return nearest?.forecast.map((entry) => ({
-    ...entry,
-    score: Math.max(35, entry.score - distancePenalty),
-  })) ?? [];
-}
-
-export function buildForecastGrid(
-  center: GeographicCoordinate,
-  radiusMiles: number,
-  resolutionMiles = forecastGridResolution(radiusMiles),
-): GridCell[] {
-  const cells: GridCell[] = [];
+export function demoGrid(resolutionMiles: number): HeatmapCell[] {
+  const cells: HeatmapCell[] = [];
   const dLat = resolutionMiles / 69;
-  const dLon = resolutionMiles / (69 * Math.cos(center.latitude * Math.PI / 180));
-  // An odd number of cells keeps one cell centered on the search origin.
-  const steps = Math.ceil(radiusMiles / resolutionMiles);
-
+  const dLon = resolutionMiles / (69 * Math.cos(SF.latitude * Math.PI / 180));
+  const steps = Math.ceil(MAX_RADIUS_MILES / resolutionMiles);
   for (let row = -steps; row <= steps; row++) {
     for (let column = -steps; column <= steps; column++) {
-      const cellCenter = {
-        latitude: center.latitude + row * dLat,
-        longitude: center.longitude + column * dLon,
-      };
-      if (distanceMiles(center, cellCenter) > radiusMiles) continue;
-
-      const south = cellCenter.latitude - dLat / 2;
-      const west = cellCenter.longitude - dLon / 2;
+      const center = { latitude: SF.latitude + row * dLat, longitude: SF.longitude + column * dLon };
+      if (distanceMiles(SF, center) > MAX_RADIUS_MILES) continue;
+      const south = center.latitude - dLat / 2;
+      const west = center.longitude - dLon / 2;
+      const hourly = demoForecastAt(center);
       cells.push({
         id: `cell-${row}-${column}`,
-        center: cellCenter,
+        ...center,
         polygon: [[west, south], [west + dLon, south], [west + dLon, south + dLat], [west, south + dLat], [west, south]],
-        forecast: estimateAtPoint(cellCenter),
-        provider: "demonstration",
-        resolutionMiles,
+        available: true,
+        error: null,
+        scores: hourly.map((entry) => entry.score),
+        rain_rate_mm_per_h: hourly.map((entry) => entry.rain_rate_mm_per_h),
+        precipitation_probability_pct: hourly.map((entry) => entry.precipitation_probability_pct),
+        cloud_cover_pct: hourly.map((entry) => entry.cloud_cover_pct),
       });
     }
   }
   return cells;
-}
-
-export function customForecast(point: GeographicCoordinate, origin: GeographicCoordinate): HourlyConnectivityForecast[] {
-  return distanceMiles(origin, point) <= MAX_RADIUS_MILES ? estimateAtPoint(point) : [];
 }

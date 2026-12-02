@@ -1,4 +1,6 @@
 import { isInDemoRegion, LA, MAX_RADIUS_MILES, SF } from "@/data/demo-forecast";
+import { distanceMiles, MAX_RADIUS_MILES, SF } from "@/utils/forecast";
+import type { GeographicCoordinate } from "@/types/connectivity";
 
 const coordinatesPattern = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*,\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))$/;
 export const originAreaError = `Choose a starting location within ${MAX_RADIUS_MILES} miles of San Francisco or Los Angeles.`;
