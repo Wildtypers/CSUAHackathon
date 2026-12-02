@@ -8,6 +8,14 @@ import { formatBayAreaTime, formatScore, MAX_RADIUS_MILES, scoreColor } from "@/
 
 interface SearchSidebarProps {
   preferences: SearchPreferences;
+  originInput: string;
+  originLabel: string;
+  originLoading: boolean;
+  originError?: string;
+  onSubmitOrigin: () => void;
+  pickingOrigin: boolean;
+  onOriginChange: (value: string) => void;
+  onPickOrigin: () => void;
   recommendations: DestinationRecommendation[];
   selectedId?: string;
   loading: boolean;
@@ -31,7 +39,8 @@ function elevatedSummary(item: DestinationRecommendation) {
 }
 
 export function SearchSidebar({
-  preferences, recommendations, selectedId, loading, collapsed, error, dataMode,
+  preferences, originInput, originLabel, originLoading, originError, onSubmitOrigin, pickingOrigin, onOriginChange, onPickOrigin,
+  recommendations, selectedId, loading, collapsed, error, dataMode,
   onCollapse, onChange, onSearch, onSelect, onCompare, compareIds,
 }: SearchSidebarProps) {
   const [sortByDistance, setSortByDistance] = useState(false);
@@ -61,10 +70,25 @@ export function SearchSidebar({
             <div className="field">
               <label htmlFor="starting-location">Starting location</label>
               <div className="input-shell">
-                <Search size={14} />
-                <input id="starting-location" value="San Francisco, CA" readOnly />
-                <button type="button" aria-label="Current location unavailable" disabled><Crosshair size={14} /></button>
+                <button type="button" aria-label="Set starting location" onClick={onSubmitOrigin} disabled={originLoading}><Search size={14} /></button>
+                <input
+                  id="starting-location"
+                  value={originInput}
+                  placeholder="City, address, or coordinates"
+                  aria-invalid={!!originError}
+                  aria-describedby="starting-location-help starting-location-status"
+                  onChange={(event) => onOriginChange(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) onSubmitOrigin(); }}
+                />
+                <button type="button" aria-label="Pick starting location on the map" aria-pressed={pickingOrigin} onClick={onPickOrigin}><Crosshair size={14} /></button>
               </div>
+              <p id="starting-location-help" className="field-help">
+                {pickingOrigin ? "Click the map to choose your starting point." : "Enter a city, address, or coordinates and press Enter."}
+              </p>
+              {originError && <p className="search-error" role="alert">{originError}</p>}
+              <p id="starting-location-status" className="field-help" role="status">
+                {originLoading ? "Looking up starting location…" : `Searching from ${originLabel}`}
+              </p>
             </div>
             <div className="field">
               <div className="label-row"><label htmlFor="travel-radius">Travel radius</label><strong>{MAX_RADIUS_MILES} mi max</strong></div>

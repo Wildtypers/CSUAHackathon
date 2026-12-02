@@ -64,6 +64,8 @@
 .input-shell:focus-within { border-color: #2a7390; box-shadow: 0 0 0 2px rgba(56,189,248,.08); }
 .input-shell input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 10.5px; }
 .input-shell button { display: grid; place-items: center; color: var(--accent); background: transparent; border: 0; padding: 3px; }
+.input-shell button[aria-pressed="true"] { background: var(--elevated); border-radius: 4px; }
+.field-help { margin: 5px 0 0; color: var(--muted); font-size: 9px; }
 .radius-input input { font-family: "JetBrains Mono", monospace; font-weight: 600; }
 .radius-input > span { color: var(--muted); font-size: 9px; }
 .radius-input input::-webkit-inner-spin-button { opacity: .35; }
@@ -212,6 +214,7 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); opaci
   .navbar nav button { padding: 0 7px; }
   .navbar nav button.active::after { left: 7px; right: 7px; }
   .nav-actions, .brand > span, .map-hint { display: none; }
+  .is-picking-origin .map-hint { display: flex; }
   .timeline { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 9px; }
   .timeline-range { grid-column: 1 / -1; }
   .comparison-grid { grid-template-columns: 1fr; }
@@ -234,3 +237,5 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); opaci
 .risk-info-toggle { width: 18px; height: 18px; padding: 0; display: grid; place-items: center; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 50%; }
 .risk-info-toggle:hover, .risk-info-toggle.open { color: var(--accent); border-color: #1a4c61; background: #0c202b; }
 .risk-info { grid-column: 2 / -1; margin: 0 0 2px; padding: 7px 8px; color: var(--secondary); background: #0c1a24; border: 1px solid #17394a; border-radius: 6px; font-size: 8px; line-height: 1.5; }
+.map-wrap.is-picking-origin .maplibregl-canvas { cursor: crosshair; }
+.map-origin-marker { width: 13px; height: 13px; border: 2px solid var(--text); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px rgba(56,189,248,.25); pointer-events: none; }
