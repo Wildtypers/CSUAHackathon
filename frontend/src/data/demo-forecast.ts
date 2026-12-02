@@ -205,6 +205,6 @@ export function buildForecastGrid(
   return cells;
 }
 
-export function customForecast(point: GeographicCoordinate): HourlyConnectivityForecast[] {
-  return distanceMiles(SF, point) <= MAX_RADIUS_MILES ? estimateAtPoint(point) : [];
+export function customForecast(point: GeographicCoordinate, origin: GeographicCoordinate): HourlyConnectivityForecast[] {
+  return distanceMiles(origin, point) <= MAX_RADIUS_MILES ? estimateAtPoint(point) : [];
 }
