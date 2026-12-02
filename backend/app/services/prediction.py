@@ -8,6 +8,9 @@ from app import config
 from app.models.starlink.attenuation import (
     DEFAULT_ASSUMPTIONS,
     LinkAssumptions,
+    climatological_liquid_water_kg_per_m2,
+    cloud_coefficient,
+    cloud_fraction,
     evaluate_hour,
     rain_coefficients,
 )
@@ -15,6 +18,7 @@ from app.models.starlink.scoring import risk_level, weather_warnings
 from app.schemas.connectivity import (
     ForecastSource,
     HourlyPrediction,
+    CloudModelInfo,
     ModelInfo,
     RainCoefficients,
     RiskBand,
@@ -41,14 +45,35 @@ def liquid_rain_rate_mm_per_h(rain_mm: float | None, showers_mm: float | None) -
     return rain_mm + showers_mm
 
 
+def cloud_liquid_water_kg_per_m2(
+    weather: HourlyWeather, climatological_liquid_water: float | None
+) -> float | None:
+    """Heuristic hourly columnar cloud liquid water: L_red(p) × low/mid cloud fraction.
+
+    None when the climatology or either cloud layer is unavailable.
+    """
+    fraction = cloud_fraction(weather.cloud_cover_low_pct, weather.cloud_cover_mid_pct)
+    if fraction is None or climatological_liquid_water is None:
+        return None
+    return climatological_liquid_water * fraction
+
+
 def predict_hour(
     weather: HourlyWeather,
     ground_elevation_m: float | None,
     assumptions: LinkAssumptions = DEFAULT_ASSUMPTIONS,
+    climatological_liquid_water: float | None = None,
 ) -> HourlyPrediction:
     rain_rate = liquid_rain_rate_mm_per_h(weather.rain_mm, weather.showers_mm)
+    cloud_liquid = cloud_liquid_water_kg_per_m2(weather, climatological_liquid_water)
     result = (
-        evaluate_hour(rain_rate, weather.freezing_level_height_m, ground_elevation_m, assumptions)
+        evaluate_hour(
+            rain_rate,
+            weather.freezing_level_height_m,
+            ground_elevation_m,
+            assumptions,
+            cloud_liquid_water_kg_per_m2=cloud_liquid,
+        )
         if rain_rate is not None
         else None
     )
@@ -72,6 +97,8 @@ def predict_hour(
         snowfall_cm=weather.snowfall_cm,
         precipitation_probability_pct=weather.precipitation_probability_pct,
         cloud_cover_pct=weather.cloud_cover_pct,
+        cloud_cover_low_pct=weather.cloud_cover_low_pct,
+        cloud_cover_mid_pct=weather.cloud_cover_mid_pct,
         temperature_f=weather.temperature_f,
         relative_humidity_pct=weather.relative_humidity_pct,
         wind_speed_mph=weather.wind_speed_mph,
@@ -89,6 +116,9 @@ def predict_hour(
         ),
         downlink_attenuation_db=_round(result.downlink_attenuation_db) if result else None,
         uplink_attenuation_db=_round(result.uplink_attenuation_db) if result else None,
+        cloud_liquid_water_kg_per_m2=_round(cloud_liquid),
+        downlink_cloud_attenuation_db=_round(result.downlink_cloud_attenuation_db) if result else None,
+        uplink_cloud_attenuation_db=_round(result.uplink_cloud_attenuation_db) if result else None,
         attenuation_db=_round(result.attenuation_db) if result else None,
         warnings=[WeatherWarning(type=kind, message=message) for kind, message in warnings],
     )
@@ -97,7 +127,13 @@ def predict_hour(
 def predict_location(
     forecast: LocationForecast, assumptions: LinkAssumptions = DEFAULT_ASSUMPTIONS
 ) -> list[HourlyPrediction]:
-    return [predict_hour(hour, forecast.ground_elevation_m, assumptions) for hour in forecast.hours]
+    climatology = climatological_liquid_water_kg_per_m2(
+        forecast.latitude, forecast.longitude, assumptions.cloud_exceedance_probability_pct
+    )
+    return [
+        predict_hour(hour, forecast.ground_elevation_m, assumptions, climatology)
+        for hour in forecast.hours
+    ]
 
 
 def model_info(assumptions: LinkAssumptions = DEFAULT_ASSUMPTIONS) -> ModelInfo:
@@ -116,17 +152,28 @@ def model_info(assumptions: LinkAssumptions = DEFAULT_ASSUMPTIONS) -> ModelInfo:
         polarization_tilt_deg=assumptions.polarization_tilt_deg,
         fallback_rain_layer_depth_km=assumptions.fallback_rain_layer_depth_km,
         rain_height_offset_km=config.RAIN_HEIGHT_OFFSET_KM,
+        cloud=CloudModelInfo(
+            exceedance_probability_pct=assumptions.cloud_exceedance_probability_pct,
+            temperature_c=config.CLOUD_TEMPERATURE_C,
+            downlink_k_l=round(cloud_coefficient(assumptions.downlink_frequency_ghz), 6),
+            uplink_k_l=round(cloud_coefficient(assumptions.uplink_frequency_ghz), 6),
+        ),
         risk_bands=[RiskBand(minimum_score=minimum, risk_level=label) for minimum, label in config.RISK_BANDS],
         elevated_risk_threshold=config.ELEVATED_RISK_THRESHOLD,
         score_definition=(
-            "Relative received-power index after modeled rain attenuation: "
+            "Relative received-power index after modeled rain and cloud attenuation: "
             "100 × 10^(−A/10), where A is the larger of the uplink and downlink "
-            "rain attenuation in dB. Not an outage probability, uptime, or throughput."
+            "rain + cloud attenuation in dB. Not an outage probability, uptime, or throughput."
         ),
         limitations=[
             "Uses hourly forecast rainfall totals, which understate short rain bursts.",
             "Uniform rain along a simplified slant path; not a full ITU-R P.618 calculation.",
-            "Ignores gaseous, cloud, scintillation, and wet-antenna losses.",
+            "Cloud liquid water is not forecast: it is estimated as the ITU-R P.840 "
+            "climatological value exceeded 1% of the year, scaled by forecast low/mid "
+            "cloud cover. This scaling is an uncalibrated SignalScout heuristic.",
+            "If low or mid cloud cover is missing, the cloud term is omitted and the "
+            "score reflects rain only.",
+            "Ignores gaseous, scintillation, and wet-antenna losses.",
             "Fixed 45° elevation; actual Starlink satellite geometry varies.",
             "Sky obstructions (terrain, buildings, trees) are not assessed.",
             "Not validated against measured Starlink performance.",

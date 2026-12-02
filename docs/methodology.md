@@ -1,10 +1,11 @@
 # SignalScout weather-related Starlink suitability methodology
 
-Model: `starlink-rain-attenuation`, version `0.1.0` (`backend/app/config.py`).
+Model: `starlink-rain-attenuation`, version `0.2.0` (`backend/app/config.py`).
 
-SignalScout estimates how much **forecast rain** may weaken a Starlink user terminal's
-signal, hour by hour, around San Francisco and Los Angeles. The result is a 0–100
-**rain-related signal power index**. It is a physics-informed, deterministic
+SignalScout estimates how much **forecast rain and cloud** may weaken a Starlink user
+terminal's signal, hour by hour, around San Francisco and Los Angeles. The result is a
+0–100 **weather-related signal power index**. Rain dominates; cloud adds at most a few
+points. It is a physics-informed, deterministic
 estimate. It has **not** been validated against measured Starlink performance.
 
 The score is not an outage probability, guaranteed uptime, measured or predicted
@@ -28,7 +29,9 @@ hour (`forecast_hours=72`) with `timeformat=unixtime` (UTC), Fahrenheit, mph and
 | `temperature_2m` | °F | Instantaneous | Display, freezing warning |
 | `wind_speed_10m` | mph | Instantaneous | Display, wind warning |
 | `precipitation_probability` | % | Preceding hour | Display only |
-| `cloud_cover` | % | Instantaneous | Display only |
+| `cloud_cover_low` | % | Instantaneous, clouds and fog below ~3 km | Score (cloud liquid water) |
+| `cloud_cover_mid` | % | Instantaneous, clouds at ~3–8 km | Score (cloud liquid water) |
+| `cloud_cover` | % | Instantaneous, total | Display only |
 | `relative_humidity_2m` | % | Instantaneous | Display only |
 
 The backend verifies the returned `hourly_units` and rejects responses in
@@ -48,7 +51,9 @@ when its `interval_start`, in Pacific time, falls on a selected date and within
 Missing (`null`), non-finite, wrong-type, negative precipitation and out-of-range
 percentages become `null`. **Missing rainfall is never treated as zero.** If
 either `rain` or `showers` is missing, the hour has `score: null`,
-`risk_level: "Unknown"` and `data_status: "missing_rainfall"`.
+`risk_level: "Unknown"` and `data_status: "missing_rainfall"`. If either
+`cloud_cover_low` or `cloud_cover_mid` is missing, the cloud term is omitted: the
+cloud fields are `null` and the score reflects rain only.
 
 ## 2. Equations
 
@@ -112,8 +117,58 @@ L = H / sin θ                            [km]
 A = γ_R · L                              [dB]
 ```
 
-Uplink and downlink attenuation are computed separately. The conservative value
-`A = max(A_up, A_down)` sets the score. At 14.25 GHz this is the uplink.
+Uplink and downlink rain attenuation are computed separately.
+
+### Cloud attenuation (ITU-R P.840-7)
+
+[ITU-R P.840-7](https://www.itu.int/rec/R-REC-P.840-7-201712-I/en) gives cloud
+attenuation along a slant path as
+
+```
+A_C = L_c · K_l(f, 0 °C) / sin θ         [dB]
+```
+
+where `K_l` is the specific attenuation coefficient in (dB/km)/(g/m³), from the
+double-Debye water permittivity model, computed by ITU-Rpy (`itur.models.itu840`) at
+0 °C, and `L_c` is the columnar cloud liquid water in kg/m².
+
+| Link | Frequency | K_l |
+| --- | --- | --- |
+| Downlink | 12 GHz | 0.132679 |
+| Uplink | 14.25 GHz | 0.185986 |
+
+**Open-Meteo does not forecast cloud liquid water**, only cloud cover fractions.
+SignalScout therefore estimates `L_c` with a heuristic that is **not part of P.840**:
+
+```
+f_cloud = max(cloud_cover_low, cloud_cover_mid) / 100
+L_c     = L_red(lat, lon, p = 1%) · f_cloud            [kg/m²]
+```
+
+`L_red(p)` is the P.840 climatological reduced cloud liquid water exceeded `p`% of an
+average year, read from the ITU digital maps bundled with ITU-Rpy (about 1.1° grid).
+`max(low, mid)` assumes the layers overlap as much as possible. High cloud (above
+~8 km) is mostly ice and is excluded. This scaling has not been calibrated against
+observed liquid water or Starlink performance.
+
+Example at 45° elevation: `L_red(1%)` is about 1.02 kg/m² in San Francisco and about
+0.47 kg/m² in Los Angeles. A fully overcast low-cloud hour without rain therefore
+gives about 0.27 dB uplink loss (score ≈ 94) in San Francisco and 0.12 dB
+(score ≈ 97) in Los Angeles.
+
+### Total attenuation
+
+```
+A_link = A_R,link + A_C,link
+A      = max(A_up, A_down)
+```
+
+Rain and cloud loss are added per link, as in the rain + cloud term of ITU-R P.618
+(without scintillation or gaseous absorption). The conservative value sets the score.
+At 14.25 GHz this is the uplink. Responses report rain-only
+`downlink_attenuation_db` / `uplink_attenuation_db`, the cloud terms
+`downlink_cloud_attenuation_db` / `uplink_cloud_attenuation_db`, the estimate
+`cloud_liquid_water_kg_per_m2`, and the combined `attenuation_db`.
 
 ### Score
 
@@ -121,8 +176,8 @@ Uplink and downlink attenuation are computed separately. The conservative value
 score = 100 × 10^(−A / 10)
 ```
 
-This is the percentage of received signal power remaining after modeled rain
-attenuation. It is clamped to [0, 100] and rounded to 3 decimals in API responses.
+This is the percentage of received signal power remaining after modeled rain and
+cloud attenuation. It is clamped to [0, 100] and rounded to 3 decimals in API responses.
 
 ## 3. Modeling assumptions (`backend/app/config.py`)
 
@@ -134,6 +189,8 @@ attenuation. It is clamped to [0, 100] and rounded to 3 decimals in API response
 | `POLARIZATION_TILT_DEG` | 45 |
 | `FALLBACK_RAIN_LAYER_DEPTH_KM` | 2.0 |
 | `RAIN_HEIGHT_OFFSET_KM` | 0.36 |
+| `CLOUD_EXCEEDANCE_PROBABILITY_PCT` | 1.0 |
+| `CLOUD_TEMPERATURE_C` | 0.0 |
 
 ## 4. Score interpretation and provisional risk thresholds
 
@@ -165,8 +222,9 @@ Example: freezing level 2,200 m, ground 20 m, so H = 2.54 km and L = 3.59 km.
 * **Installation wind**: sustained 10 m wind ≥ 25 mph (lower bound of Beaufort 6).
 * **Installation freezing**: temperature ≤ 32 °F with rain or snowfall in the same hour.
 
-Cloud cover, humidity, temperature, wind and precipitation probability are
-displayed but add no numerical penalty. Sky obstruction (terrain, buildings, tree
+Total and high cloud cover, humidity, temperature, wind and precipitation
+probability are displayed but add no numerical penalty. Low and mid cloud enter the
+score only through the cloud attenuation term in section 2. Sky obstruction (terrain, buildings, tree
 canopy) is always reported as `unknown`.
 
 ## 6. Recommendations
@@ -225,12 +283,17 @@ are in `frontend/src/types/connectivity.ts`.
 
 `HourlyPrediction` fields: `time`, `interval_start`, `score`, `risk_level`,
 `data_status`, `rain_rate_mm_per_h`, `rain_mm`, `showers_mm`, `snowfall_cm`,
-`precipitation_probability_pct`, `cloud_cover_pct`, `temperature_f`,
+`precipitation_probability_pct`, `cloud_cover_pct`, `cloud_cover_low_pct`,
+`cloud_cover_mid_pct`, `temperature_f`,
 `relative_humidity_pct`, `wind_speed_mph`, `weather_code`,
 `freezing_level_height_m`, `rain_height_km`, `rain_layer_depth_km`,
 `rain_layer_source`, `path_length_km`, `downlink_specific_attenuation_db_per_km`,
 `uplink_specific_attenuation_db_per_km`, `downlink_attenuation_db`,
-`uplink_attenuation_db`, `attenuation_db`, `warnings[]`.
+`uplink_attenuation_db`, `cloud_liquid_water_kg_per_m2`,
+`downlink_cloud_attenuation_db`, `uplink_cloud_attenuation_db`, `attenuation_db`,
+`warnings[]`. `model.cloud` reports the P.840 settings (`recommendation`,
+`liquid_water_source`, `exceedance_probability_pct`, `temperature_c`,
+`downlink_k_l`, `uplink_k_l`).
 
 ## 9. Known limitations
 
@@ -238,8 +301,11 @@ are in `frontend/src/types/connectivity.ts`.
 * A single uniform rain rate along a simplified slant path. This is not a full
   ITU-R P.618 calculation: no horizontal path reduction, vertical adjustment
   factors or rain-rate exceedance statistics.
-* Gaseous absorption, cloud liquid water, tropospheric scintillation, wet-antenna
-  and snow-on-dish losses are ignored.
+* Cloud liquid water is not forecast. It is estimated from P.840 climatology scaled
+  by forecast low/mid cloud cover, an uncalibrated heuristic that cannot tell thin
+  stratus from water-laden cumulus.
+* Gaseous absorption, tropospheric scintillation, wet-antenna and snow-on-dish
+  losses are ignored.
 * Fixed 45° elevation. Real Starlink satellites move continuously and use varying
   elevation angles.
 * Coefficients assume linear polarization at a 45° tilt. Starlink's actual

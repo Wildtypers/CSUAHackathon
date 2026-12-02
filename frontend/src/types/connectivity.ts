@@ -17,6 +17,16 @@ export interface RainCoefficients {
   alpha: number;
 }
 
+/** ITU-R P.840-7 cloud attenuation settings. K_l is in (dB/km)/(g/m³). */
+export interface CloudModelInfo {
+  recommendation: string;
+  liquid_water_source: string;
+  exceedance_probability_pct: number;
+  temperature_c: number;
+  downlink_k_l: number;
+  uplink_k_l: number;
+}
+
 export interface ModelInfo {
   name: string;
   version: string;
@@ -26,6 +36,7 @@ export interface ModelInfo {
   polarization_tilt_deg: number;
   fallback_rain_layer_depth_km: number;
   rain_height_offset_km: number;
+  cloud: CloudModelInfo;
   risk_bands: { minimum_score: number; risk_level: RiskLevel }[];
   elevated_risk_threshold: number;
   score_definition: string;
@@ -58,6 +69,8 @@ export interface HourlyPrediction {
   snowfall_cm: number | null;
   precipitation_probability_pct: number | null;
   cloud_cover_pct: number | null;
+  cloud_cover_low_pct: number | null;
+  cloud_cover_mid_pct: number | null;
   temperature_f: number | null;
   relative_humidity_pct: number | null;
   wind_speed_mph: number | null;
@@ -70,7 +83,13 @@ export interface HourlyPrediction {
   downlink_specific_attenuation_db_per_km: number | null;
   uplink_specific_attenuation_db_per_km: number | null;
   downlink_attenuation_db: number | null;
+  /** Rain-only attenuation per link. */
   uplink_attenuation_db: number | null;
+  /** Estimated columnar cloud liquid water (heuristic; null when cloud layers are missing). */
+  cloud_liquid_water_kg_per_m2: number | null;
+  downlink_cloud_attenuation_db: number | null;
+  uplink_cloud_attenuation_db: number | null;
+  /** Larger of the two links' rain + cloud totals; sets the score. */
   attenuation_db: number | null;
   warnings: WeatherWarning[];
 }

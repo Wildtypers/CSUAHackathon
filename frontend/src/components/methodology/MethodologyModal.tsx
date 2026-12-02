@@ -42,13 +42,21 @@ export function MethodologyModal({ model, mode, onClose }: MethodologyModalProps
           The rain layer top is the forecast freezing level plus {model?.rain_height_offset_km ?? 0.36} km (after ITU-R P.839). Its depth above the ground,
           <code> H</code>, falls back to {model?.fallback_rain_layer_depth_km ?? 2} km when the freezing level or ground elevation is missing. The slant path is
           <code> L = H / sin θ</code> at an assumed {model?.elevation_angle_deg ?? 45}° elevation, and attenuation is <code>A = γ·L</code> dB, computed for uplink and downlink.
-          The larger value sets the score.
+          The larger value, after adding cloud loss, sets the score.
+        </p>
+        <h3>Cloud attenuation</h3>
+        <p>
+          Cloud loss follows {model?.cloud.recommendation ?? "ITU-R P.840-7"}: <code>A_C = L_c·K_l / sin θ</code> dB, with <code>K_l</code> evaluated at {model?.cloud.temperature_c ?? 0} °C
+          {model && <> (downlink {model.cloud.downlink_k_l}, uplink {model.cloud.uplink_k_l} (dB/km)/(g/m³))</>}. It is added to the rain loss on each link.
+          Open-Meteo does not forecast cloud liquid water, so <code>L_c</code> is estimated as the P.840 climatological reduced liquid water exceeded {model?.cloud.exceedance_probability_pct ?? 1}% of
+          an average year at the location, multiplied by the larger of the forecast low and mid cloud cover fractions. High cloud is treated as ice and ignored.
+          This scaling is an uncalibrated SignalScout assumption, not part of P.840. In the Bay Area a fully overcast low-cloud hour costs about 6 points. If low or mid cloud cover is missing, cloud loss is omitted.
         </p>
         <h3>Score</h3>
         <p>
-          <code>score = 100 × 10^(−A/10)</code>, the share of received signal power remaining after modeled rain loss. Bands: Excellent ≥ 90, Good ≥ 80, Moderate ≥ 70,
+          <code>score = 100 × 10^(−A/10)</code>, the share of received signal power remaining after modeled rain and cloud loss. Bands: Excellent ≥ 90, Good ≥ 80, Moderate ≥ 70,
           Elevated ≥ 55, High below 55. These thresholds are provisional. Missing rainfall gives an Unknown score and is never treated as zero.
-          The score is not an outage probability, uptime, or speed. Cloud cover, humidity, temperature, wind, and precipitation probability are shown but not scored.
+          The score is not an outage probability, uptime, or speed. Humidity, temperature, wind, high cloud, and precipitation probability are shown but not scored.
         </p>
         <h3>Recommendations</h3>
         <p>

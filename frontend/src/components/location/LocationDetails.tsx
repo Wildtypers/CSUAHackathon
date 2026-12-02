@@ -125,13 +125,6 @@ export function LocationDetails({
                     info="Practical setup warnings: sustained wind of 25 mph or more at 10 m above ground, or rain or snow with the temperature at or below 32 °F, which can ice equipment. These affect installation, not the signal score."
                   />
                   <Risk
-                    icon={<Cloud />}
-                    name="Cloud coverage"
-                    value={formatValue(current.cloud_cover_pct, "%", 0)}
-                    level="Informational"
-                    info="Percentage of the sky covered by cloud. Ordinary clouds cause very little loss at Starlink's Ku-band frequencies, so cloud cover is shown for context and adds no penalty."
-                  />
-                  <Risk
                     icon={<Mountain />}
                     name="Sky obstructions"
                     value="Terrain, trees, and buildings not assessed"
@@ -194,7 +187,7 @@ export function LocationDetails({
   );
 }
 
-const fallbackModel = { downlink: 12, uplink: 14.25, elevation: 45, fallbackDepth: 2, offset: 0.36 };
+const fallbackModel = { downlink: 12, uplink: 14.25, elevation: 45, fallbackDepth: 2, offset: 0.36, cloudExceedance: 1 };
 
 /** Each row is one term of the scoring equation, using the backend's values for this hour. */
 function ScoreBreakdown({ entry, model }: { entry: HourlyPrediction; model?: ModelInfo }) {
@@ -203,7 +196,16 @@ function ScoreBreakdown({ entry, model }: { entry: HourlyPrediction; model?: Mod
   const elevation = model?.elevation_angle_deg ?? fallbackModel.elevation;
   const down = entry.downlink_attenuation_db;
   const up = entry.uplink_attenuation_db;
-  const uplinkSetsScore = down !== null && up !== null && up >= down;
+  const cloudDown = entry.downlink_cloud_attenuation_db;
+  const cloudUp = entry.uplink_cloud_attenuation_db;
+  const totalDown = down === null ? null : down + (cloudDown ?? 0);
+  const totalUp = up === null ? null : up + (cloudUp ?? 0);
+  const uplinkSetsScore = totalDown !== null && totalUp !== null && totalUp >= totalDown;
+  const cloudUnknown = entry.cloud_liquid_water_kg_per_m2 === null;
+  const exceedance = model?.cloud.exceedance_probability_pct ?? fallbackModel.cloudExceedance;
+  const cloudDetail = cloudUnknown
+    ? "Low or mid cloud cover unavailable; cloud loss excluded"
+    : `Low ${formatValue(entry.cloud_cover_low_pct, "%", 0)} · mid ${formatValue(entry.cloud_cover_mid_pct, "%", 0)} → L ${formatValue(entry.cloud_liquid_water_kg_per_m2, " kg/m²", 2)} (total cover ${formatValue(entry.cloud_cover_pct, "%", 0)})`;
   const missingRain = entry.data_status === "missing_rainfall";
   const layerDetail = entry.rain_layer_source === "freezing_level"
     ? `Freezing level ${formatValue(entry.freezing_level_height_m, " m", 0)} + ${model?.rain_height_offset_km ?? fallbackModel.offset} km − ground`
@@ -237,25 +239,32 @@ function ScoreBreakdown({ entry, model }: { entry: HourlyPrediction; model?: Mod
         info={`The distance the signal travels through that rain on its angled path to the satellite. A lower satellite means a longer path and more loss. The model assumes a fixed ${elevation}° elevation, but real Starlink satellites move across the sky.`}
       />
       <Risk
+        icon={<Cloud />}
+        name={`Cloud liquid water ${cloudUnknown ? "—" : formatValue(entry.cloud_liquid_water_kg_per_m2, " kg/m²", 2)}`}
+        value={cloudDetail}
+        level={cloudUnknown ? "Missing" : "Estimated"}
+        info={`Water droplets in low and mid-level clouds absorb some Ku-band signal (ITU-R P.840). Open-Meteo doesn't forecast how much liquid water clouds hold, so SignalScout estimates it: the P.840 long-term value exceeded ${exceedance}% of the year at this location, scaled by the larger of the forecast low and mid cloud cover. High cloud is mostly ice and is ignored. This scaling is an uncalibrated estimate, and even fully overcast skies cost only a few points.`}
+      />
+      <Risk
         icon={<ArrowDownToLine />}
-        name={`Downlink ${downlinkGhz} GHz A ${formatValue(down, " dB", 2)}`}
-        value={`γ ${formatValue(entry.downlink_specific_attenuation_db_per_km, " dB/km", 3)} × L (ITU-R P.838-3)`}
-        level={down !== null && !uplinkSetsScore ? "Sets score" : "—"}
-        info={`Signal loss from the satellite to the dish at ${downlinkGhz} GHz. γ is the loss per kilometer of rain from ITU-R P.838-3 (γ = k·R^α). Multiplying it by the slant path L gives the total loss A in decibels (dB). Every 3 dB halves the received power.`}
+        name={`Downlink ${downlinkGhz} GHz A ${formatValue(totalDown, " dB", 2)}`}
+        value={`Rain ${formatValue(down, " dB", 2)} (γ ${formatValue(entry.downlink_specific_attenuation_db_per_km, " dB/km", 3)} × L) + cloud ${formatValue(cloudDown, " dB", 2)}`}
+        level={totalDown !== null && !uplinkSetsScore ? "Sets score" : "—"}
+        info={`Signal loss from the satellite to the dish at ${downlinkGhz} GHz. Rain loss is γ × L, where γ is the loss per kilometer of rain from ITU-R P.838-3 (γ = k·R^α) and L is the slant path. Cloud loss is L_c × K_l / sin θ from ITU-R P.840. They add up to the total loss A in decibels (dB). Every 3 dB halves the received power.`}
       />
       <Risk
         icon={<ArrowUpFromLine />}
-        name={`Uplink ${uplinkGhz} GHz A ${formatValue(up, " dB", 2)}`}
-        value={`γ ${formatValue(entry.uplink_specific_attenuation_db_per_km, " dB/km", 3)} × L (ITU-R P.838-3)`}
+        name={`Uplink ${uplinkGhz} GHz A ${formatValue(totalUp, " dB", 2)}`}
+        value={`Rain ${formatValue(up, " dB", 2)} (γ ${formatValue(entry.uplink_specific_attenuation_db_per_km, " dB/km", 3)} × L) + cloud ${formatValue(cloudUp, " dB", 2)}`}
         level={uplinkSetsScore ? "Sets score" : "—"}
-        info={`Signal loss from the dish to the satellite at ${uplinkGhz} GHz, calculated the same way. Rain absorbs higher frequencies more, so the uplink usually has the larger loss. The larger of the two links sets the score.`}
+        info={`Signal loss from the dish to the satellite at ${uplinkGhz} GHz, calculated the same way. Rain and cloud both absorb higher frequencies more, so the uplink usually has the larger loss. The larger of the two links sets the score.`}
       />
       <Risk
         icon={<Gauge />}
         name={`Score ${formatValue(entry.score, "", 1)}`}
         value={`100 × 10^(−${formatValue(entry.attenuation_db, " dB", 2)} / 10)`}
         level={riskFor(entry.score)}
-        info="The percentage of signal power left after the larger rain loss: 100 × 10^(−A/10). 100 means no modeled rain loss, and 50 means half the power. Bands (provisional): Excellent ≥ 90, Good ≥ 80, Moderate ≥ 70, Elevated ≥ 55, High below 55. It is not an outage probability, uptime or speed estimate."
+        info="The percentage of signal power left after the larger link's rain + cloud loss: 100 × 10^(−A/10). 100 means no modeled loss, and 50 means half the power. Bands (provisional): Excellent ≥ 90, Good ≥ 80, Moderate ≥ 70, Elevated ≥ 55, High below 55. It is not an outage probability, uptime or speed estimate."
       />
     </div>
   );

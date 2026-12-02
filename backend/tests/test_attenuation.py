@@ -149,3 +149,63 @@ def test_warnings_are_separate_from_score():
         snowfall_cm=None, weather_code=None, wind_speed_mph=None, temperature_f=None,
         rain_rate_mm_per_h=None,
     ) == []
+
+
+# --- Cloud attenuation (ITU-R P.840-7) ------------------------------------
+
+from app.models.starlink.attenuation import (  # noqa: E402
+    climatological_liquid_water_kg_per_m2,
+    cloud_attenuation_db,
+    cloud_coefficient,
+    cloud_fraction,
+)
+
+
+def test_cloud_coefficient_matches_itu_rpy_and_rises_with_frequency():
+    # ITU-Rpy P.840-7 double-Debye K_l at 0 °C.
+    assert cloud_coefficient(12.0) == pytest.approx(0.13268, rel=1e-3)
+    assert cloud_coefficient(14.25) > cloud_coefficient(12.0)
+
+
+def test_cloud_attenuation_matches_itu_rpy_reference():
+    from itur.models.itu840 import cloud_attenuation
+
+    liquid = climatological_liquid_water_kg_per_m2(37.7749, -122.4194, 1.0)
+    expected = float(cloud_attenuation(37.7749, -122.4194, 45.0, 14.25, 1.0).value)
+    # Coordinates are rounded to 0.01° for caching, so allow a small interpolation difference.
+    assert cloud_attenuation_db(liquid, 14.25, 45.0) == pytest.approx(expected, rel=1e-3)
+
+
+def test_cloud_fraction_uses_max_of_low_and_mid_and_requires_both():
+    assert cloud_fraction(20.0, 70.0) == pytest.approx(0.7)
+    assert cloud_fraction(0.0, 0.0) == 0.0
+    assert cloud_fraction(None, 50.0) is None
+    assert cloud_fraction(50.0, None) is None
+    with pytest.raises(ValueError):
+        cloud_fraction(120.0, 0.0)
+
+
+def test_cloud_liquid_water_adds_to_each_link_and_lowers_score():
+    clear = evaluate_hour(2.0, 2500.0, 20.0, cloud_liquid_water_kg_per_m2=0.0)
+    cloudy = evaluate_hour(2.0, 2500.0, 20.0, cloud_liquid_water_kg_per_m2=1.0)
+    assert clear.downlink_cloud_attenuation_db == 0
+    assert cloudy.uplink_cloud_attenuation_db > cloudy.downlink_cloud_attenuation_db > 0
+    assert cloudy.attenuation_db == pytest.approx(
+        cloudy.uplink_attenuation_db + cloudy.uplink_cloud_attenuation_db
+    )
+    assert cloudy.score < clear.score
+    # Rain-only fields are unaffected by cloud.
+    assert cloudy.uplink_attenuation_db == clear.uplink_attenuation_db
+
+
+def test_unknown_cloud_liquid_water_is_reported_as_none_and_score_is_rain_only():
+    result = evaluate_hour(2.0, 2500.0, 20.0, cloud_liquid_water_kg_per_m2=None)
+    assert result.cloud_liquid_water_kg_per_m2 is None
+    assert result.downlink_cloud_attenuation_db is None
+    assert result.uplink_cloud_attenuation_db is None
+    assert result.attenuation_db == result.uplink_attenuation_db
+
+
+def test_negative_cloud_liquid_water_is_rejected():
+    with pytest.raises(ValueError):
+        cloud_attenuation_db(-0.1, 12.0, 45.0)

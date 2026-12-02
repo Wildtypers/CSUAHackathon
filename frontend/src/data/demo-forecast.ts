@@ -43,6 +43,8 @@ function buildForecast(id: string, distancePenalty = 0): HourlyPrediction[] {
       snowfall_cm: 0,
       precipitation_probability_pct: Math.min(96, Math.round(rain * 23 + Math.max(0, 45 - score))),
       cloud_cover_pct: Math.min(98, Math.max(12, Math.round(30 + wave * 3 + rain * 13))),
+      cloud_cover_low_pct: null,
+      cloud_cover_mid_pct: null,
       temperature_f: Math.round(57 + Math.sin((localHour - 7) / 24 * Math.PI * 2) * 8 + seed % 4),
       relative_humidity_pct: null,
       wind_speed_mph: Math.round(5 + Math.abs(wave) + seed % 5),
@@ -56,6 +58,9 @@ function buildForecast(id: string, distancePenalty = 0): HourlyPrediction[] {
       uplink_specific_attenuation_db_per_km: null,
       downlink_attenuation_db: null,
       uplink_attenuation_db: null,
+      cloud_liquid_water_kg_per_m2: null,
+      downlink_cloud_attenuation_db: null,
+      uplink_cloud_attenuation_db: null,
       attenuation_db: null,
       warnings: [],
     };

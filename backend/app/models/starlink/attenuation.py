@@ -100,9 +100,9 @@ def cloud_coefficient(frequency_ghz: float) -> float:
     frequency_ghz = _require_finite("frequency_ghz", frequency_ghz)
     if not 1.0 <= frequency_ghz <= 1000.0:
         raise ValueError("ITU-R P.840 covers frequencies up to 1000 GHz")
-    return float(
-        cloud_specific_attenuation_coefficients(frequency_ghz, config.CLOUD_TEMPERATURE_C).value
-    )
+    # ITU-Rpy returns a dimensionless 0-d array here (not an astropy Quantity).
+    coefficient = cloud_specific_attenuation_coefficients(frequency_ghz, config.CLOUD_TEMPERATURE_C)
+    return float(getattr(coefficient, "value", coefficient))
 
 
 @lru_cache(maxsize=4096)

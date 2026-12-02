@@ -24,6 +24,18 @@ class RainCoefficients(BaseModel):
     alpha: float
 
 
+class CloudModelInfo(BaseModel):
+    recommendation: str = "ITU-R P.840-7"
+    liquid_water_source: str = (
+        "P.840 climatological reduced cloud liquid water × forecast max(low, mid) cloud cover"
+    )
+    exceedance_probability_pct: float
+    temperature_c: float
+    # K_l, (dB/km)/(g/m³)
+    downlink_k_l: float
+    uplink_k_l: float
+
+
 class RiskBand(BaseModel):
     minimum_score: float
     risk_level: RiskLevel
@@ -38,6 +50,7 @@ class ModelInfo(BaseModel):
     polarization_tilt_deg: float
     fallback_rain_layer_depth_km: float
     rain_height_offset_km: float
+    cloud: CloudModelInfo
     risk_bands: list[RiskBand]
     elevated_risk_threshold: float
     score_definition: str
@@ -71,6 +84,8 @@ class HourlyPrediction(BaseModel):
     snowfall_cm: float | None
     precipitation_probability_pct: float | None
     cloud_cover_pct: float | None
+    cloud_cover_low_pct: float | None
+    cloud_cover_mid_pct: float | None
     temperature_f: float | None
     relative_humidity_pct: float | None
     wind_speed_mph: float | None
@@ -84,6 +99,9 @@ class HourlyPrediction(BaseModel):
     uplink_specific_attenuation_db_per_km: float | None
     downlink_attenuation_db: float | None
     uplink_attenuation_db: float | None
+    cloud_liquid_water_kg_per_m2: float | None
+    downlink_cloud_attenuation_db: float | None
+    uplink_cloud_attenuation_db: float | None
     attenuation_db: float | None
     warnings: list[WeatherWarning]
 

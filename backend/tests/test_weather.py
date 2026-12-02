@@ -139,3 +139,35 @@ async def test_failure_without_cache_reports_error():
     result = await service.get_forecasts([(37.5, -122.3)])
     assert not result.forecasts
     assert "HTTP 500" in result.errors[(37.5, -122.3)]
+
+
+def test_low_and_mid_cloud_cover_drive_cloud_attenuation():
+    payload = open_meteo_location(
+        37.77, -122.42, hours=3,
+        cloud_cover_low=[0, 40, 100], cloud_cover_mid=[0, 80, 100], cloud_cover_high=[100, 100, 100],
+    )
+    payload["hourly_units"].update({"cloud_cover_low": "%", "cloud_cover_mid": "%"})
+    hourly = predict_location(parse_location_forecast(payload, NOW))
+    assert hourly[0].cloud_liquid_water_kg_per_m2 == 0
+    assert hourly[0].score == 100
+    assert 0 < hourly[1].cloud_liquid_water_kg_per_m2 < hourly[2].cloud_liquid_water_kg_per_m2
+    assert hourly[0].score > hourly[1].score > hourly[2].score
+    # Fully overcast low cloud in SF costs only a few points (P.840 1% climatology).
+    assert 90 < hourly[2].score < 97
+    assert hourly[2].uplink_cloud_attenuation_db > hourly[2].downlink_cloud_attenuation_db
+
+
+def test_missing_cloud_layers_omit_cloud_term_without_hiding_score():
+    payload = open_meteo_location(37.77, -122.42, hours=2, rain=[0.0, 2.0], cloud_cover_low=[None, 50])
+    hourly = predict_location(parse_location_forecast(payload, NOW))
+    assert [h.cloud_liquid_water_kg_per_m2 for h in hourly] == [None, None]
+    assert [h.uplink_cloud_attenuation_db for h in hourly] == [None, None]
+    assert hourly[0].score == 100
+    assert hourly[1].data_status == "ok"
+
+
+def test_unexpected_cloud_layer_unit_is_rejected():
+    payload = open_meteo_location(37.77, -122.42, hours=1, cloud_cover_low=[10])
+    payload["hourly_units"]["cloud_cover_low"] = "okta"
+    with pytest.raises(WeatherParseError):
+        parse_location_forecast(payload, NOW)
