@@ -1,5 +1,5 @@
-import { formatForecastTime, riskFor, scoreColor } from "@/data/demo-forecast";
-import type { MapLayer } from "@/types/connectivity";
+import type { DataMode, MapLayer } from "@/types/connectivity";
+import { formatBayAreaTime, riskFor, scoreColor, UNKNOWN_COLOR } from "@/utils/forecast";
 import { weatherLayerLegend } from "./map-layer-styles";
 
 const layerNames: Record<MapLayer, string> = {
@@ -8,24 +8,28 @@ const layerNames: Record<MapLayer, string> = {
   clouds: "Cloud cover",
 };
 
-const suitabilityLegend = [90, 80, 70, 55, 0].map((score) => ({
-  label: score === 0 ? "High risk" : riskFor(score),
-  color: scoreColor(score),
-}));
+const suitabilityLegend = [
+  ...[90, 80, 70, 55, 0].map((score) => ({
+    label: score === 0 ? "High risk" : riskFor(score),
+    color: scoreColor(score),
+  })),
+  { label: "Unknown", color: UNKNOWN_COLOR },
+];
 
 interface MapLegendProps {
-  hour: number;
+  time?: string;
   radius: number;
   resolution: number;
   layer: MapLayer;
+  mode: DataMode;
 }
 
-export function MapLegend({ hour, radius, resolution, layer }: MapLegendProps) {
+export function MapLegend({ time, radius, resolution, layer, mode }: MapLegendProps) {
   const entries = layer === "suitability" ? suitabilityLegend : weatherLayerLegend;
 
   return (
     <div className="legend">
-      <div className="legend-title"><strong>{layer === "suitability" ? "Weather suitability" : layerNames[layer]}</strong><span>DEMO</span></div>
+      <div className="legend-title"><strong>{layer === "suitability" ? "Weather suitability" : layerNames[layer]}</strong><span>{mode === "demo" ? "DEMO" : "OPEN-METEO"}</span></div>
       <div className="legend-scale">
         {entries.map(({ label, color }) => (
           <div key={label}>
@@ -35,9 +39,9 @@ export function MapLegend({ hour, radius, resolution, layer }: MapLegendProps) {
         ))}
       </div>
       <div className="legend-info">
-        <span>{resolution} mi grid cells</span>
-        <span>{formatForecastTime(hour)}</span>
-        <span>{radius} mi radius · Simulated values</span>
+        <span>{resolution} mi display grid (not forecast resolution)</span>
+        <span>{time ? formatBayAreaTime(time, { weekday: "short", hour: "numeric" }) : "—"} PT</span>
+        <span>{radius} mi search radius · {mode === "demo" ? "Simulated values" : layer === "suitability" ? "Modeled rain attenuation" : "Forecast values"}</span>
       </div>
     </div>
   );
