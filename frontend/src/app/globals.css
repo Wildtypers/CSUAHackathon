@@ -1,6 +1,5 @@
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap");
-@import "tailwindcss";
-@source not "../../figmaimport";
+@import "tailwindcss" source("..");
 
 :root {
   --bg: #0b1017;
@@ -89,6 +88,16 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); opaci
 .recommend-head button { padding: 4px 6px; display: flex; gap: 4px; align-items: center; color: var(--secondary); background: transparent; border: 1px solid var(--border); border-radius: 5px; font-size: 8.5px; }
 .destination-list { display: flex; flex-direction: column; gap: 5px; }
 .destination-card { width: 100%; padding: 8px; min-height: 67px; display: grid; grid-template-columns: 24px 1fr 22px; gap: 7px; text-align: left; color: inherit; background: #0e151e; border: 1px solid transparent; border-radius: 8px; transition: .15s; }
+.destination-card,
+.risk-list,
+.metric-grid,
+.actions-list,
+.compare-card { content-visibility: auto; }
+.destination-card { contain-intrinsic-block-size: auto 49px; }
+.risk-list { contain-intrinsic-block-size: auto 210px; }
+.metric-grid { contain-intrinsic-block-size: auto 136px; }
+.actions-list { contain-intrinsic-block-size: auto 40px; }
+.compare-card { contain-intrinsic-block-size: auto 175px; }
 .destination-card:hover { background: var(--elevated); border-color: var(--border); }.destination-card.selected { background: #102330; border-color: #28647c; box-shadow: inset 2px 0 var(--accent); }
 .destination-select {
   grid-column: span 2;

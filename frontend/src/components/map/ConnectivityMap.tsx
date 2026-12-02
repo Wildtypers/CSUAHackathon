@@ -15,7 +15,7 @@ const fallbackStyle = "https://tiles.openfreemap.org/styles/liberty";
 const mapCenter: [number, number] = [SF.longitude, SF.latitude];
 const initialZoom = 8.5;
 const mapLoadTimeoutMs = 12_000;
-const mapLoading = "Loading the Bay Area map…";
+const mapLoading = "Loading the connectivity map…";
 const mapUnavailable = "The basemap could not load. Check your connection and reload to try again.";
 const mapContextLost = "The browser paused map rendering. Waiting for it to recover…";
 
@@ -323,7 +323,7 @@ export default function ConnectivityMap({ destinations, hour, selectedId, origin
 
   return (
     <div className={`map-wrap${pickingOrigin ? " is-picking-origin" : ""}`}>
-      <div ref={containerRef} className="map-canvas" role="region" aria-label="Bay Area connectivity map" />
+      <div ref={containerRef} className="map-canvas" role="region" aria-label="Connectivity map" />
       <div className="map-tools">
         <button type="button" onClick={() => mapRef.current?.zoomIn()} aria-label="Zoom in"><Plus size={16} /></button>
         <button type="button" onClick={() => mapRef.current?.zoomOut()} aria-label="Zoom out"><Minus size={16} /></button>

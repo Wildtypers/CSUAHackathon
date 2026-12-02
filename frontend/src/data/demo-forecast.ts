@@ -9,6 +9,7 @@ import type {
 import californiaCampgrounds from "./californiaCampgrounds.json";
 
 export const SF: GeographicCoordinate = { latitude: 37.7749, longitude: -122.4194 };
+export const LA: GeographicCoordinate = { latitude: 34.0522, longitude: -118.2437 };
 export const MAX_RADIUS_MILES = 50;
 export const FORECAST_HORIZON_HOURS = 72;
 export const BAY_AREA_TIME_ZONE = "America/Los_Angeles";
@@ -80,6 +81,11 @@ export function distanceMiles(a: GeographicCoordinate, b: GeographicCoordinate) 
   return 3958.8 * 2 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 
+export function isInDemoRegion(point: GeographicCoordinate) {
+  return Math.abs(point.latitude) <= 90 && Math.abs(point.longitude) <= 180
+    && [SF, LA].some((center) => distanceMiles(center, point) <= MAX_RADIUS_MILES);
+}
+
 export function riskFor(score: number): RiskLevel {
   return (scoreBands.find(({ minimum }) => score >= minimum) ?? highRisk).risk;
 }
@@ -119,7 +125,7 @@ function buildForecast(location: Location): HourlyConnectivityForecast[] {
 }
 
 export const demoLocations = californiaCampgrounds
-  .filter((location) => distanceMiles(SF, location) <= MAX_RADIUS_MILES)
+  .filter(isInDemoRegion)
   .map(({ id, name, latitude, longitude }) => {
     const seed = locationSeed(id);
     const location = {

@@ -1,15 +1,9 @@
-import { distanceMiles, MAX_RADIUS_MILES, SF } from "@/data/demo-forecast";
-import type { GeographicCoordinate } from "@/types/connectivity";
+import { isInDemoRegion, LA, MAX_RADIUS_MILES, SF } from "@/data/demo-forecast";
 
 const coordinatesPattern = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*,\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))$/;
-const areaError = `Choose a starting location within ${MAX_RADIUS_MILES} miles of San Francisco.`;
+export const originAreaError = `Choose a starting location within ${MAX_RADIUS_MILES} miles of San Francisco or Los Angeles.`;
 
 export const defaultOriginLabel = "San Francisco, CA";
-
-export function isSupportedOrigin(point: GeographicCoordinate) {
-  return Math.abs(point.latitude) <= 90 && Math.abs(point.longitude) <= 180
-    && distanceMiles(SF, point) <= MAX_RADIUS_MILES;
-}
 
 export async function resolveStartingLocation(input: string, signal: AbortSignal) {
   const query = input.trim();
@@ -18,17 +12,20 @@ export async function resolveStartingLocation(input: string, signal: AbortSignal
   if (/^san francisco(?:,?\s+(?:ca|california))?$/i.test(query)) {
     return { point: SF, label: defaultOriginLabel };
   }
+  if (/^(?:los angeles|l\.?a\.?)(?:,?\s+(?:ca|california))?$/i.test(query)) {
+    return { point: LA, label: "Los Angeles, CA" };
+  }
   const coordinates = coordinatesPattern.exec(query);
   if (coordinates) {
     const point = { latitude: Number(coordinates[1]), longitude: Number(coordinates[2]) };
-    if (!isSupportedOrigin(point)) throw new Error(areaError);
+    if (!isInDemoRegion(point)) throw new Error(originAreaError);
     return { point, label: query };
   }
 
   const url = new URL("https://photon.komoot.io/api/");
   url.search = new URLSearchParams({
     q: query,
-    bbox: "-123.4,37,-121.4,38.6",
+    bbox: "-123.4,33.3,-117.3,38.6",
     limit: "5",
   }).toString();
 
@@ -50,7 +47,7 @@ export async function resolveStartingLocation(input: string, signal: AbortSignal
     const [longitude, latitude] = geometry.coordinates;
     if (typeof longitude !== "number" || typeof latitude !== "number") continue;
     const point = { latitude, longitude };
-    if (!isSupportedOrigin(point)) continue;
+    if (!isInDemoRegion(point)) continue;
 
     const properties = "properties" in feature
       ? feature.properties as { name?: unknown; city?: unknown; housenumber?: unknown; street?: unknown } | null
@@ -63,5 +60,5 @@ export async function resolveStartingLocation(input: string, signal: AbortSignal
     return { point, label: city && city !== address ? `${address}, ${city}` : address };
   }
 
-  throw new Error(`No matching place within ${MAX_RADIUS_MILES} miles of San Francisco. Try a more specific name or address.`);
+  throw new Error(`No matching place within ${MAX_RADIUS_MILES} miles of San Francisco or Los Angeles. Try a more specific name or address.`);
 }

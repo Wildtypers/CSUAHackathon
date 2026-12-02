@@ -14,11 +14,12 @@ import {
   defaultDates,
   FORECAST_HORIZON_HOURS,
   forecastGridResolution,
+  isInDemoRegion,
   MAX_RADIUS_MILES,
   SF,
 } from "@/data/demo-forecast";
 import { rankDemoDestinations, validateSearch } from "@/services/demo-recommendations";
-import { defaultOriginLabel, isSupportedOrigin, resolveStartingLocation } from "@/services/starting-location";
+import { defaultOriginLabel, originAreaError, resolveStartingLocation } from "@/services/starting-location";
 import type { GeographicCoordinate, MapLayer, SearchPreferences } from "@/types/connectivity";
 
 const ConnectivityMap = dynamic(() => import("@/components/map/ConnectivityMap"), {
@@ -117,8 +118,8 @@ export default function SignalScoutDashboard() {
   function pickOrigin(point: GeographicCoordinate) {
     setPickingOrigin(false);
     setLeftCollapsed(false);
-    if (!isSupportedOrigin(point)) {
-      setOriginError(`Choose a starting location within ${MAX_RADIUS_MILES} miles of San Francisco.`);
+    if (!isInDemoRegion(point)) {
+      setOriginError(originAreaError);
       return;
     }
     applyOrigin(point, `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`, appliedPreferences);
@@ -193,7 +194,7 @@ export default function SignalScoutDashboard() {
           onCompare={toggleCompare}
           compareIds={compareIds}
         />
-        <section className="map-area" aria-label="Bay Area connectivity map">
+        <section className="map-area" aria-label="Connectivity map">
           <ConnectivityMap
             hour={hour}
             selectedId={selection?.id}
