@@ -1,36 +1,32 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SignalScout frontend
 
-## Getting Started
+SignalScout is a Next.js App Router dashboard for exploring simulated Starlink weather suitability across the San Francisco Bay Area.
 
-First, run the development server:
+## Run locally
 
-```bash
+From `frontend/`, install dependencies and start the app.
+
+```sh
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [the local dashboard](http://localhost:3000). The app needs no API keys. The basemap loads from OpenFreeMap and requires a network connection and WebGL support.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Design and data
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The active dashboard and its components live under `src/app/` and `src/components/`. The original Figma Make export under `figmaimport/` remains available as a design reference. A separate Vite server is unnecessary.
 
-## Learn More
+The app uses the California campground coordinates from the Figma export as candidate locations. Search uses straight-line distance from San Francisco, up to 50 miles. Recommendations rank by the average simulated suitability during the selected travel dates and required hours. Minimum score, time below moderate suitability, and distance break ties. The timeline, map layers, and location charts use the same hourly forecast in Pacific time.
 
-To learn more about Next.js, take a look at the following resources:
+Weather and suitability values come from a local demonstration model. Candidate scores use a baseline derived from each dataset ID, hourly variation, and a penalty of 9 suitability points per simulated mm/h of rain. For custom coordinates and grid cell centers, the nearest candidate supplies the simulated weather and the score is reduced by about 0.18 points per straight-line mile from that candidate.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Live Open-Meteo forecasts, sky obstruction data, Starlink throughput and availability, and site access or installation eligibility are outside the demo's coverage. The forecast grid shows the spacing of the display cells.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Checks
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```sh
+npm run lint
+npx tsc --noEmit
+npm run build
+```
