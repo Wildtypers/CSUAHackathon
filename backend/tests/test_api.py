@@ -44,6 +44,8 @@ def test_connectivity_returns_valid_schema(client):
     assert data.hourly[0].score == 100
     assert data.hourly[3].score < data.hourly[2].score < data.hourly[1].score < 100
     assert data.hourly[3].uplink_attenuation_db > data.hourly[3].downlink_attenuation_db
+    assert data.hourly[3].uplink_specific_attenuation_db_per_km > 0
+    assert data.hourly[0].downlink_specific_attenuation_db_per_km == 0
     assert response.json()["hourly"][0]["time"].endswith("Z")
 
 

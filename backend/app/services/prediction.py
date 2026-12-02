@@ -81,6 +81,12 @@ def predict_hour(
         rain_layer_depth_km=_round(result.rain_layer.depth_km) if result else None,
         rain_layer_source=result.rain_layer.source if result else None,
         path_length_km=_round(result.path_length_km) if result else None,
+        downlink_specific_attenuation_db_per_km=(
+            round(result.downlink_specific_attenuation_db_per_km, 5) if result else None
+        ),
+        uplink_specific_attenuation_db_per_km=(
+            round(result.uplink_specific_attenuation_db_per_km, 5) if result else None
+        ),
         downlink_attenuation_db=_round(result.downlink_attenuation_db) if result else None,
         uplink_attenuation_db=_round(result.uplink_attenuation_db) if result else None,
         attenuation_db=_round(result.attenuation_db) if result else None,

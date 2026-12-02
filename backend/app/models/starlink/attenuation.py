@@ -51,6 +51,8 @@ class HourlyAttenuation:
     rain_rate_mm_per_h: float
     rain_layer: RainLayer
     path_length_km: float
+    downlink_specific_attenuation_db_per_km: float
+    uplink_specific_attenuation_db_per_km: float
     downlink_attenuation_db: float
     uplink_attenuation_db: float
     attenuation_db: float
@@ -119,6 +121,18 @@ def slant_path_length_km(rain_layer_depth_km: float, elevation_angle_deg: float)
     return depth / math.sin(math.radians(elevation))
 
 
+def link_specific_attenuation_db_per_km(
+    rain_rate_mm_per_h: float,
+    frequency_ghz: float,
+    assumptions: LinkAssumptions = DEFAULT_ASSUMPTIONS,
+) -> float:
+    """gamma_R for one link frequency using the configured geometry."""
+    k, alpha = rain_coefficients(
+        frequency_ghz, assumptions.elevation_angle_deg, assumptions.polarization_tilt_deg
+    )
+    return specific_attenuation_db_per_km(rain_rate_mm_per_h, k, alpha)
+
+
 def path_attenuation_db(
     rain_rate_mm_per_h: float,
     frequency_ghz: float,
@@ -126,10 +140,7 @@ def path_attenuation_db(
     assumptions: LinkAssumptions = DEFAULT_ASSUMPTIONS,
 ) -> float:
     """A = gamma_R * L for one frequency."""
-    k, alpha = rain_coefficients(
-        frequency_ghz, assumptions.elevation_angle_deg, assumptions.polarization_tilt_deg
-    )
-    return specific_attenuation_db_per_km(rain_rate_mm_per_h, k, alpha) * path_length_km
+    return link_specific_attenuation_db_per_km(rain_rate_mm_per_h, frequency_ghz, assumptions) * path_length_km
 
 
 def signal_power_index(attenuation_db: float) -> float:
@@ -151,17 +162,21 @@ def evaluate_hour(
         freezing_level_height_m, ground_elevation_m, assumptions.fallback_rain_layer_depth_km
     )
     path_km = slant_path_length_km(layer.depth_km, assumptions.elevation_angle_deg)
-    downlink = path_attenuation_db(
-        rain_rate_mm_per_h, assumptions.downlink_frequency_ghz, path_km, assumptions
+    gamma_down = link_specific_attenuation_db_per_km(
+        rain_rate_mm_per_h, assumptions.downlink_frequency_ghz, assumptions
     )
-    uplink = path_attenuation_db(
-        rain_rate_mm_per_h, assumptions.uplink_frequency_ghz, path_km, assumptions
+    gamma_up = link_specific_attenuation_db_per_km(
+        rain_rate_mm_per_h, assumptions.uplink_frequency_ghz, assumptions
     )
+    downlink = gamma_down * path_km
+    uplink = gamma_up * path_km
     worst = max(downlink, uplink)
     return HourlyAttenuation(
         rain_rate_mm_per_h=float(rain_rate_mm_per_h),
         rain_layer=layer,
         path_length_km=path_km,
+        downlink_specific_attenuation_db_per_km=gamma_down,
+        uplink_specific_attenuation_db_per_km=gamma_up,
         downlink_attenuation_db=downlink,
         uplink_attenuation_db=uplink,
         attenuation_db=worst,

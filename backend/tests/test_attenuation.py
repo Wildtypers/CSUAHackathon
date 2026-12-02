@@ -56,6 +56,16 @@ def test_uplink_frequency_attenuates_more_and_sets_the_conservative_score():
     assert result.score == pytest.approx(signal_power_index(result.uplink_attenuation_db))
 
 
+def test_hour_result_is_gamma_times_path_per_link():
+    result = evaluate_hour(6.0, 2500.0, 20.0)
+    assert result.downlink_attenuation_db == pytest.approx(
+        result.downlink_specific_attenuation_db_per_km * result.path_length_km
+    )
+    assert result.uplink_attenuation_db == pytest.approx(
+        result.uplink_specific_attenuation_db_per_km * result.path_length_km
+    )
+
+
 def test_specific_attenuation_formula():
     assert specific_attenuation_db_per_km(10.0, 0.02, 1.2) == pytest.approx(0.02 * 10**1.2)
 

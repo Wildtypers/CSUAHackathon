@@ -80,6 +80,8 @@ class HourlyPrediction(BaseModel):
     rain_layer_depth_km: float | None
     rain_layer_source: Literal["freezing_level", "fallback"] | None
     path_length_km: float | None
+    downlink_specific_attenuation_db_per_km: float | None
+    uplink_specific_attenuation_db_per_km: float | None
     downlink_attenuation_db: float | None
     uplink_attenuation_db: float | None
     attenuation_db: float | None

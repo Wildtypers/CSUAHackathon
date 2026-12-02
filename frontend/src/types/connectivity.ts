@@ -67,6 +67,8 @@ export interface HourlyPrediction {
   rain_layer_depth_km: number | null;
   rain_layer_source: "freezing_level" | "fallback" | null;
   path_length_km: number | null;
+  downlink_specific_attenuation_db_per_km: number | null;
+  uplink_specific_attenuation_db_per_km: number | null;
   downlink_attenuation_db: number | null;
   uplink_attenuation_db: number | null;
   attenuation_db: number | null;

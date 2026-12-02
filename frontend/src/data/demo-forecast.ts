@@ -52,6 +52,8 @@ function buildForecast(id: string, distancePenalty = 0): HourlyPrediction[] {
       rain_layer_depth_km: null,
       rain_layer_source: null,
       path_length_km: null,
+      downlink_specific_attenuation_db_per_km: null,
+      uplink_specific_attenuation_db_per_km: null,
       downlink_attenuation_db: null,
       uplink_attenuation_db: null,
       attenuation_db: null,

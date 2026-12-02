@@ -221,7 +221,8 @@ are in `frontend/src/types/connectivity.ts`.
 `precipitation_probability_pct`, `cloud_cover_pct`, `temperature_f`,
 `relative_humidity_pct`, `wind_speed_mph`, `weather_code`,
 `freezing_level_height_m`, `rain_height_km`, `rain_layer_depth_km`,
-`rain_layer_source`, `path_length_km`, `downlink_attenuation_db`,
+`rain_layer_source`, `path_length_km`, `downlink_specific_attenuation_db_per_km`,
+`uplink_specific_attenuation_db_per_km`, `downlink_attenuation_db`,
 `uplink_attenuation_db`, `attenuation_db`, `warnings[]`.
 
 ## 9. Known limitations

@@ -209,6 +209,7 @@ export default function SignalScoutDashboard() {
           selectedTime={selectedTime}
           hourIndex={hourIndex}
           dataMode={DATA_MODE}
+          model={model}
           collapsed={rightCollapsed}
           onCollapse={() => setRightCollapsed((value) => !value)}
           onClose={() => setSelection(undefined)}
