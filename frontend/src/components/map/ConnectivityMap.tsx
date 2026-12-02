@@ -10,8 +10,8 @@ import type { DestinationRecommendation, GeographicCoordinate, HeatmapCell, MapL
 import { formatScore, hourAt, scoreColor, SF, UNKNOWN_COLOR } from "@/utils/forecast";
 import { weatherLayerColor } from "./map-layer-styles";
 
-const darkStyle = "https://tiles.openfreemap.org/styles/dark";
-const fallbackStyle = "https://tiles.openfreemap.org/styles/liberty";
+const streetStyle = "https://tiles.openfreemap.org/styles/liberty";
+const fallbackStyle = "https://tiles.openfreemap.org/styles/bright";
 const mapCenter: [number, number] = [SF.longitude, SF.latitude];
 const initialZoom = 8.5;
 const mapLoadTimeoutMs = 12_000;
@@ -85,34 +85,6 @@ function circleGeoJson(center: GeographicCoordinate, radiusMiles: number): Featu
   return { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [coords] } };
 }
 
-function improveDarkStyleContrast(map: MapLibreMap) {
-  for (const styleLayer of map.getStyle().layers) {
-    if (!("source" in styleLayer) || styleLayer.source !== "openmaptiles") continue;
-    const sourceLayer = styleLayer["source-layer"];
-
-    if (styleLayer.type === "fill" && sourceLayer === "water") {
-      map.setPaintProperty(styleLayer.id, "fill-color", "#152936");
-    } else if (styleLayer.type === "fill" && (sourceLayer === "park" || sourceLayer === "landcover")) {
-      map.setPaintProperty(styleLayer.id, "fill-color", "#17231f");
-    } else if (styleLayer.type === "fill" && sourceLayer === "landuse" && styleLayer.id.includes("park")) {
-      map.setPaintProperty(styleLayer.id, "fill-color", "#18271f");
-    } else if (styleLayer.type === "line" && sourceLayer === "transportation") {
-      const isMajorRoad = /motorway|trunk|primary/.test(styleLayer.id);
-      const isCasing = styleLayer.id.includes("casing");
-      map.setPaintProperty(styleLayer.id, "line-color", isCasing ? "#111923" : isMajorRoad ? "#526478" : "#344454");
-      map.setPaintProperty(styleLayer.id, "line-opacity", isCasing ? 0.9 : 0.78);
-    } else if (styleLayer.type === "line" && sourceLayer === "boundary") {
-      map.setPaintProperty(styleLayer.id, "line-color", "#516274");
-      map.setPaintProperty(styleLayer.id, "line-opacity", 0.55);
-    } else if (styleLayer.type === "symbol") {
-      const isWaterLabel = sourceLayer === "water_name" || sourceLayer === "waterway";
-      map.setPaintProperty(styleLayer.id, "text-color", isWaterLabel ? "#7698b0" : "#a8b4c1");
-      map.setPaintProperty(styleLayer.id, "text-halo-color", "#0b1017");
-      map.setPaintProperty(styleLayer.id, "text-halo-width", 1);
-    }
-  }
-}
-
 export default function ConnectivityMap({
   destinations, cells, hourIndex, selectedTime, selectedId, origin, pickingOrigin, onPickOrigin,
   radius, layer, showForecastGrid, showDestinations, onSelect, onLayerToggle,
@@ -134,13 +106,16 @@ export default function ConnectivityMap({
     else onSelect(destination, destination.id);
   });
   const addOverlays = useEffectEvent((map: MapLibreMap) => {
+    const firstLabel = map.getStyle().layers.find((layer) =>
+      layer.type === "symbol" && layer.layout?.["text-field"] !== undefined,
+    )?.id;
     const radiusSource = map.getSource<GeoJSONSource>("radius");
     if (radiusSource) {
       radiusSource.setData(circleGeoJson(origin, radius));
     } else {
       map.addSource("radius", { type: "geojson", data: circleGeoJson(origin, radius) });
-      map.addLayer({ id: "radius-fill", type: "fill", source: "radius", paint: { "fill-color": "#38BDF8", "fill-opacity": 0.025 } });
-      map.addLayer({ id: "radius-line", type: "line", source: "radius", paint: { "line-color": "#38BDF8", "line-opacity": 0.45, "line-width": 1.2, "line-dasharray": [3, 3] } });
+      map.addLayer({ id: "radius-fill", type: "fill", source: "radius", paint: { "fill-color": "#38BDF8", "fill-opacity": 0.025 } }, firstLabel);
+      map.addLayer({ id: "radius-line", type: "line", source: "radius", paint: { "line-color": "#16769C", "line-opacity": 0.65, "line-width": 1.2, "line-dasharray": [3, 3] } }, firstLabel);
     }
 
     const gridData = gridGeoJson(cells, hourIndex, layer);
@@ -157,7 +132,7 @@ export default function ConnectivityMap({
         source: "suitability",
         layout: { visibility },
         paint: { "fill-color": ["get", "color"], "fill-opacity": 0.24, "fill-outline-color": "rgba(255,255,255,.09)" },
-      });
+      }, firstLabel);
     }
   });
 
@@ -212,7 +187,6 @@ export default function ConnectivityMap({
     });
     map.on("style.load", () => {
       styleReady = true;
-      if (!usingFallback) improveDarkStyleContrast(map);
       addOverlays(map);
     });
     map.on("sourcedata", (event) => {
@@ -227,7 +201,7 @@ export default function ConnectivityMap({
       if (ready) selectCoordinate(event.lngLat);
     });
     loadTimer = window.setTimeout(tryFallback, mapLoadTimeoutMs);
-    map.setStyle(darkStyle);
+    map.setStyle(streetStyle);
 
     return () => {
       window.clearTimeout(loadTimer);

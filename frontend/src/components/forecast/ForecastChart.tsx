@@ -52,14 +52,28 @@ export default function ForecastChart(props: ForecastChartProps) {
   );
 }
 
-function ForecastPlot({ data, hour, color = "#38BDF8", requiredHours = [] }: ForecastChartProps) {
-  const chartData = useMemo(() => data.map((entry) => ({
-    ...entry,
-    label: formatBayAreaTime(entry.date, { hour: "numeric" }),
-    day: formatBayAreaTime(entry.date, { weekday: "short" }),
-  })), [data]);
-  const lowerBound = Math.min(40, ...data.map((entry) => entry.score));
-  const tickHours = chartData.filter((point) => point.hour % 12 === 0).map((point) => point.hour);
+function ForecastPlot({ data, times, hourIndex, color = "#38BDF8", requiredTimes = [] }: ForecastChartProps) {
+  const chartData = useMemo(() => {
+    const byTime = indexByTime(data);
+    return times.map((time, index) => {
+      const entry = byTime.get(Date.parse(time));
+      return {
+        index,
+        score: entry?.score ?? null,
+        rain: entry?.rain_rate_mm_per_h ?? null,
+        label: formatBayAreaTime(time, { hour: "numeric" }),
+        day: formatBayAreaTime(time, { weekday: "short" }),
+      };
+    });
+  }, [data, times]);
+  const requiredIndexes = useMemo(() => {
+    const required = new Set(requiredTimes.map((time) => Date.parse(time)));
+    return times.flatMap((time, index) => required.has(Date.parse(time)) ? [index] : []);
+  }, [requiredTimes, times]);
+  const scores = chartData.flatMap((point) => point.score === null ? [] : [point.score]);
+  const lowerBound = Math.floor(Math.min(40, ...scores));
+  const last = Math.max(0, times.length - 1);
+  const tickHours = chartData.filter((point) => point.index % 12 === 0).map((point) => point.index);
 
   return (
     <ResponsiveContainer width="100%" height="100%">
@@ -69,11 +83,11 @@ function ForecastPlot({ data, hour, color = "#38BDF8", requiredHours = [] }: For
         <ReferenceArea y1={lowerBound} y2={70} fill="#EF4444" fillOpacity={0.04} />
         <CartesianGrid stroke="#263240" strokeDasharray="2 4" vertical={false} />
         <XAxis
-          dataKey="hour"
+          dataKey="index"
           type="number"
-          domain={[0, FORECAST_HORIZON_HOURS]}
+          domain={[0, last]}
           ticks={tickHours}
-          tickFormatter={(value: number) => chartData.find((point) => point.hour === value)?.day ?? ""}
+          tickFormatter={(value: number) => chartData[value]?.day ?? ""}
           tick={{ fill: "#64748B", fontSize: 10 }}
           axisLine={false}
           tickLine={false}
@@ -85,23 +99,23 @@ function ForecastPlot({ data, hour, color = "#38BDF8", requiredHours = [] }: For
             return active && point ? (
               <div className="chart-tooltip">
                 <strong>{point.day} {point.label}</strong>
-                <span style={{ color: scoreColor(point.score) }}>{point.score}/100 suitability</span>
-                <small>{point.rain} mm/h rain</small>
+                <span style={{ color: scoreColor(point.score) }}>{formatScore(point.score)}/100 hourly suitability</span>
+                <small>{formatValue(point.rain, " mm/h rain")}</small>
               </div>
             ) : null;
           }}
         />
-        {requiredHourRanges(requiredHours).map(({ start, end }) => (
+        {requiredHourRanges(requiredIndexes).map(({ start, end }) => (
           <ReferenceArea
             key={start}
             x1={Math.max(0, start - 0.5)}
-            x2={Math.min(FORECAST_HORIZON_HOURS, end + 0.5)}
+            x2={Math.min(last, end + 0.5)}
             fill="#38BDF8"
             fillOpacity={0.055}
           />
         ))}
-        <ReferenceLine x={hour} stroke="#F1F5F9" strokeWidth={1} strokeDasharray="3 3" />
-        <Line type="monotone" dataKey="score" stroke={color} strokeWidth={2} dot={false} activeDot={{ r: 4, fill: color, stroke: "#0B1017", strokeWidth: 2 }} />
+        <ReferenceLine x={hourIndex} stroke="#F1F5F9" strokeWidth={1} strokeDasharray="3 3" />
+        <Line type="monotone" dataKey="score" stroke={color} strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} activeDot={{ r: 4, fill: color, stroke: "#0B1017", strokeWidth: 2 }} />
       </LineChart>
     </ResponsiveContainer>
   );

@@ -38,6 +38,11 @@ function elevatedSummary(item: DestinationRecommendation) {
   return hours ? `${hours} elevated-risk hr${hours === 1 ? "" : "s"}` : "No elevated-risk hours";
 }
 
+const hourlyOptions = Array.from({ length: 25 }, (_, hour) => ({
+  hour,
+  label: hour === 24 ? "12:00 AM (next day)" : `${hour % 12 || 12}:00 ${hour < 12 ? "AM" : "PM"}`,
+}));
+
 export function SearchSidebar({
   preferences, originInput, originLabel, originLoading, originError, onSubmitOrigin, pickingOrigin, onOriginChange, onPickOrigin,
   recommendations, selectedId, loading, collapsed, error, dataMode,
@@ -129,13 +134,17 @@ export function SearchSidebar({
               <div className="field">
                 <label htmlFor="required-from">Required from</label>
                 <select id="required-from" value={preferences.startHour} onChange={(event) => onChange({ ...preferences, startHour: Number(event.target.value) })}>
-                  <option value="8">8:00 AM</option><option value="9">9:00 AM</option><option value="10">10:00 AM</option>
+                  {hourlyOptions.slice(0, -1).map(({ hour, label }) => (
+                    <option key={hour} value={hour}>{label}</option>
+                  ))}
                 </select>
               </div>
               <div className="field">
                 <label htmlFor="required-until">Required until</label>
                 <select id="required-until" value={preferences.endHour} onChange={(event) => onChange({ ...preferences, endHour: Number(event.target.value) })}>
-                  <option value="16">4:00 PM</option><option value="17">5:00 PM</option><option value="18">6:00 PM</option>
+                  {hourlyOptions.slice(1).map(({ hour, label }) => (
+                    <option key={hour} value={hour}>{label}</option>
+                  ))}
                 </select>
               </div>
             </div>

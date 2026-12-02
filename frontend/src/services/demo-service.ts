@@ -49,16 +49,16 @@ function demoSource(): ForecastSource {
 
 const hourFormat = new Intl.DateTimeFormat("en-US", { timeZone: BAY_AREA_TIME_ZONE, hour: "2-digit", hourCycle: "h23" });
 
-export async function demoHeatmap(resolutionMiles: number): Promise<HeatmapResponse> {
+export async function demoHeatmap(resolutionMiles: number, center: GeographicCoordinate = SF): Promise<HeatmapResponse> {
   return {
-    center: SF,
+    center,
     radius_miles: MAX_RADIUS_MILES,
     resolution_miles: resolutionMiles,
     resolution_note: "Grid spacing controls display sampling only.",
     times: demoTimes,
     model: demoModel,
     forecast: demoSource(),
-    cells: demoGrid(resolutionMiles),
+    cells: demoGrid(resolutionMiles, center),
   };
 }
 

@@ -47,8 +47,8 @@ async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSi
   return await response.json() as T;
 }
 
-export function fetchHeatmap(resolutionMiles: number, signal?: AbortSignal): Promise<HeatmapResponse> {
-  if (DATA_MODE === "demo") return demoHeatmap(resolutionMiles);
+export function fetchHeatmap(resolutionMiles: number, signal?: AbortSignal, demoOrigin?: GeographicCoordinate): Promise<HeatmapResponse> {
+  if (DATA_MODE === "demo") return demoHeatmap(resolutionMiles, demoOrigin);
   return request(`/api/heatmap?resolution_miles=${encodeURIComponent(resolutionMiles)}`, {}, signal);
 }
 

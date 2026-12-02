@@ -1,6 +1,7 @@
 import type { GeographicCoordinate, HourlyPrediction, RiskLevel } from "@/types/connectivity";
 
 export const SF: GeographicCoordinate = { latitude: 37.7749, longitude: -122.4194 };
+export const LA: GeographicCoordinate = { latitude: 34.0522, longitude: -118.2437 };
 export const MAX_RADIUS_MILES = 50;
 export const FORECAST_HORIZON_HOURS = 72;
 export const BAY_AREA_TIME_ZONE = "America/Los_Angeles";
@@ -95,4 +96,10 @@ export function requiredHourStats(hourly: readonly HourlyPrediction[], requiredT
 
 export function isStale(fetchedAt: string, stale: boolean, now = Date.now()) {
   return stale || now - Date.parse(fetchedAt) > STALE_AFTER_MS;
+}
+
+export function isSupportedOrigin(point: GeographicCoordinate, includeLosAngeles = false) {
+  return Math.abs(point.latitude) <= 90 && Math.abs(point.longitude) <= 180
+    && (distanceMiles(SF, point) <= MAX_RADIUS_MILES
+      || (includeLosAngeles && distanceMiles(LA, point) <= MAX_RADIUS_MILES));
 }
