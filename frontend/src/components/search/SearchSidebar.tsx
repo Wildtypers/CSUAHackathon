@@ -3,8 +3,8 @@ import {
   ArrowDownUp, CalendarDays, ChevronLeft, ChevronRight, CloudRain, Crosshair, Info,
   MapPin, Navigation, Plus, RadioTower, Search, Sun, Target,
 } from "lucide-react";
-import { MAX_RADIUS_MILES, scoreColor } from "@/data/demo-forecast";
-import type { DestinationRecommendation, SearchPreferences } from "@/types/connectivity";
+import type { DataMode, DestinationRecommendation, SearchPreferences } from "@/types/connectivity";
+import { formatBayAreaTime, formatScore, MAX_RADIUS_MILES, scoreColor } from "@/utils/forecast";
 
 interface SearchSidebarProps {
   preferences: SearchPreferences;
@@ -13,6 +13,7 @@ interface SearchSidebarProps {
   loading: boolean;
   collapsed: boolean;
   error?: string;
+  dataMode: DataMode;
   onCollapse: () => void;
   onChange: (value: SearchPreferences) => void;
   onSearch: () => void;
@@ -21,13 +22,21 @@ interface SearchSidebarProps {
   compareIds: string[];
 }
 
+const peakTime = { weekday: "short", hour: "numeric" } as const;
+
+function elevatedSummary(item: DestinationRecommendation) {
+  const hours = item.elevated_risk_periods.reduce((sum, period) => sum + period.hours, 0);
+  if (!item.data_complete) return `${item.scored_hours}/${item.required_hours} hrs scored`;
+  return hours ? `${hours} elevated-risk hr${hours === 1 ? "" : "s"}` : "No elevated-risk hours";
+}
+
 export function SearchSidebar({
-  preferences, recommendations, selectedId, loading, collapsed, error,
+  preferences, recommendations, selectedId, loading, collapsed, error, dataMode,
   onCollapse, onChange, onSearch, onSelect, onCompare, compareIds,
 }: SearchSidebarProps) {
   const [sortByDistance, setSortByDistance] = useState(false);
   const listedRecommendations = sortByDistance
-    ? [...recommendations].sort((a, b) => a.distance - b.distance)
+    ? [...recommendations].sort((a, b) => a.distance_miles - b.distance_miles)
     : recommendations;
 
   return (
@@ -127,24 +136,30 @@ export function SearchSidebar({
               </button>
             </div>
             <div className="destination-list">
-              {listedRecommendations.length === 0 ? (
-                <div className="empty-state"><MapPin size={20} /><p>No candidate locations in this radius.</p></div>
+              {loading && listedRecommendations.length === 0 ? (
+                <div className="empty-state" role="status"><span className="spinner" /><p>Loading forecasts for candidate locations…</p></div>
+              ) : listedRecommendations.length === 0 ? (
+                <div className="empty-state"><MapPin size={20} /><p>{error ? "Recommendations are unavailable." : "No candidate locations in this radius."}</p></div>
               ) : listedRecommendations.map((item, index) => {
                 const inComparison = compareIds.includes(item.id);
                 const compareLabel = `${inComparison ? "Remove" : "Add"} ${item.name} ${inComparison ? "from" : "to"} comparison`;
                 return (
                   <div key={item.id} className={`destination-card ${selectedId === item.id ? "selected" : ""}`}>
                     <button type="button" className="destination-select" aria-pressed={selectedId === item.id} onClick={() => onSelect(item)}>
-                      <span className="rank" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+                      <span className="rank" aria-hidden="true">{item.rank === null ? "—" : String(sortByDistance ? index + 1 : item.rank).padStart(2, "0")}</span>
                       <span className="destination-main">
                         <span className="destination-title">
                           <strong>{item.name}</strong>
-                          <span title="Average suitability during required hours" style={{ color: scoreColor(item.score) }}>{item.score}</span>
+                          <span title="Minimum hourly suitability during required hours" style={{ color: scoreColor(item.minimum_score) }}>{formatScore(item.minimum_score, 1)}</span>
                         </span>
-                        <span className="destination-summary">{item.distance.toFixed(1)} mi · {item.risk} conditions</span>
+                        <span className="destination-summary">
+                          {item.distance_miles.toFixed(1)} mi · {item.data_complete
+                            ? `${item.trip_risk_level} minimum · avg ${formatScore(item.average_score, 1)}`
+                            : "Incomplete forecast · not ranked"}
+                        </span>
                         <span className="destination-meta">
-                          <small><Sun size={11} /> {item.bestHour}</small>
-                          <small><CloudRain size={11} /> {item.riskFactor}</small>
+                          <small><Sun size={11} /> {item.best_time ? formatBayAreaTime(item.best_time, peakTime) : "—"}</small>
+                          <small><CloudRain size={11} /> {elevatedSummary(item)}</small>
                         </span>
                       </span>
                     </button>
@@ -163,7 +178,7 @@ export function SearchSidebar({
               })}
             </div>
           </div>
-          <div className="demo-strip"><Info size={12} /> Simulated demonstration forecasts</div>
+          <div className="demo-strip"><Info size={12} /> {dataMode === "demo" ? "Simulated demonstration forecasts" : "Open-Meteo forecasts · modeled rain attenuation"}</div>
         </>
       )}
     </aside>
