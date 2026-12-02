@@ -1,43 +1,41 @@
+"""SignalScout FastAPI application."""
+
+from __future__ import annotations
+
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Literal
 
-from fastapi import FastAPI, Request, Response, status
-from pydantic import BaseModel
+import httpx
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
-from .config import Settings
-from .database.client import Database
+from app import config
+from app.routes.api import router
+from app.services.weather import WeatherService
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    async with Database(Settings()) as database:
-        app.state.database = database
+    async with httpx.AsyncClient(
+        timeout=config.OPEN_METEO_TIMEOUT_SECONDS,
+        headers={"User-Agent": "SignalScout/0.1 (hackathon prototype)"},
+    ) as client:
+        app.state.weather = WeatherService(client)
         yield
 
 
-app = FastAPI(title="SignalScout API", lifespan=lifespan)
+def create_app() -> FastAPI:
+    app = FastAPI(title="SignalScout API", version=config.MODEL_VERSION, lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=config.CORS_ALLOWED_ORIGINS,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+    )
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
+    app.include_router(router)
+    return app
 
 
-class HealthResponse(BaseModel):
-    status: Literal["ok", "unavailable"]
-    database: Literal["available", "unavailable"]
-
-
-@app.get(
-    "/api/health",
-    responses={503: {"model": HealthResponse, "description": "Database unavailable"}},
-)
-async def health(request: Request, response: Response) -> HealthResponse:
-    database: Database = request.app.state.database
-    if await database.health_check():
-        return HealthResponse(status="ok", database="available")
-
-    response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-    return HealthResponse(status="unavailable", database="unavailable")
-
-
-if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn.run(app, loop="backend.app.database.client:selector_event_loop")
+app = create_app()

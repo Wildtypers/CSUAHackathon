@@ -1,4 +1,4 @@
-import { distanceMiles, MAX_RADIUS_MILES, SF } from "@/data/demo-forecast";
+import { distanceMiles, MAX_RADIUS_MILES, SF } from "@/utils/forecast";
 import type { GeographicCoordinate } from "@/types/connectivity";
 
 const coordinatesPattern = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*,\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))$/;

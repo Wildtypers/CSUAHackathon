@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Map as MapLibreMap, Marker, setWorkerUrl } from "maplibre-gl";
 import type { GeoJSONSource, LngLat } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs";
 import type { Feature, FeatureCollection, Polygon } from "geojson";
 import { Crosshair, Layers3, LocateFixed, Maximize2, Minus, Plus } from "lucide-react";
-import { buildForecastGrid, scoreColor, SF } from "@/data/demo-forecast";
-import type { DestinationRecommendation, GeographicCoordinate, GridCell, MapLayer } from "@/types/connectivity";
+import type { DestinationRecommendation, GeographicCoordinate, HeatmapCell, MapLayer } from "@/types/connectivity";
+import { formatScore, hourAt, scoreColor, SF, UNKNOWN_COLOR } from "@/utils/forecast";
 import { weatherLayerColor } from "./map-layer-styles";
 
 const darkStyle = "https://tiles.openfreemap.org/styles/dark";
@@ -21,7 +21,9 @@ const mapContextLost = "The browser paused map rendering. Waiting for it to reco
 
 interface Props {
   destinations: readonly DestinationRecommendation[];
-  hour: number;
+  cells: readonly HeatmapCell[];
+  hourIndex: number;
+  selectedTime?: string;
   selectedId?: string;
   origin: GeographicCoordinate;
   pickingOrigin: boolean;
@@ -42,22 +44,27 @@ interface DestinationMarker {
   destination: DestinationRecommendation;
 }
 
-function gridGeoJson(cells: readonly GridCell[], hour: number, layer: MapLayer): FeatureCollection<Polygon> {
+const layerValues = {
+  suitability: "scores",
+  precipitation: "precipitation_probability_pct",
+  clouds: "cloud_cover_pct",
+} as const satisfies Record<MapLayer, keyof HeatmapCell>;
+
+function gridGeoJson(cells: readonly HeatmapCell[], hourIndex: number, layer: MapLayer): FeatureCollection<Polygon> {
   return {
     type: "FeatureCollection",
     features: cells.map((cell) => {
-      const value = cell.forecast[hour]?.[layer === "suitability" ? "score" : layer];
-      const color = value === undefined ? "#64748B" : layer === "suitability" ? scoreColor(value) : weatherLayerColor(value);
+      const value = cell[layerValues[layer]][hourIndex] ?? null;
+      const color = value === null ? UNKNOWN_COLOR : layer === "suitability" ? scoreColor(value) : weatherLayerColor(value);
       return {
         type: "Feature",
         properties: {
-          value: value ?? null,
+          value,
           color,
-          provider: cell.provider,
-          resolutionMiles: cell.resolutionMiles,
-          latitude: cell.center.latitude,
-          longitude: cell.center.longitude,
-          forecastHour: hour,
+          available: cell.available,
+          latitude: cell.latitude,
+          longitude: cell.longitude,
+          forecastHour: hourIndex,
         },
         geometry: { type: "Polygon", coordinates: [cell.polygon] },
       };
@@ -106,12 +113,14 @@ function improveDarkStyleContrast(map: MapLibreMap) {
   }
 }
 
-export default function ConnectivityMap({ destinations, hour, selectedId, origin, pickingOrigin, onPickOrigin, radius, layer, showForecastGrid, showDestinations, onSelect, onLayerToggle }: Props) {
+export default function ConnectivityMap({
+  destinations, cells, hourIndex, selectedTime, selectedId, origin, pickingOrigin, onPickOrigin,
+  radius, layer, showForecastGrid, showDestinations, onSelect, onLayerToggle,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markersRef = useRef<DestinationMarker[]>([]);
   const [status, setStatus] = useState<string | null>(mapLoading);
-  const forecastCells = useMemo(() => buildForecastGrid(origin, radius), [origin, radius]);
   const selectedDestination = destinations.find((destination) => destination.id === selectedId);
 
   const selectCoordinate = useEffectEvent((point: LngLat) => {
@@ -134,7 +143,7 @@ export default function ConnectivityMap({ destinations, hour, selectedId, origin
       map.addLayer({ id: "radius-line", type: "line", source: "radius", paint: { "line-color": "#38BDF8", "line-opacity": 0.45, "line-width": 1.2, "line-dasharray": [3, 3] } });
     }
 
-    const gridData = gridGeoJson(forecastCells, hour, layer);
+    const gridData = gridGeoJson(cells, hourIndex, layer);
     const visibility = showForecastGrid ? "visible" : "none";
     const gridSource = map.getSource<GeoJSONSource>("suitability");
     if (gridSource) {
@@ -250,8 +259,8 @@ export default function ConnectivityMap({ destinations, hour, selectedId, origin
   }, [origin]);
 
   useEffect(() => {
-    mapRef.current?.getSource<GeoJSONSource>("suitability")?.setData(gridGeoJson(forecastCells, hour, layer));
-  }, [forecastCells, hour, layer]);
+    mapRef.current?.getSource<GeoJSONSource>("suitability")?.setData(gridGeoJson(cells, hourIndex, layer));
+  }, [cells, hourIndex, layer]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -291,16 +300,16 @@ export default function ConnectivityMap({ destinations, hour, selectedId, origin
 
   useEffect(() => {
     for (const { anchor, button, scoreLabel, destination } of markersRef.current) {
-      const score = destination.forecast[hour]?.score ?? destination.score;
+      const score = hourAt(destination.hourly, selectedTime)?.score ?? null;
       const selected = destination.id === selectedId;
       anchor.classList.toggle("is-selected", selected);
       button.classList.toggle("is-selected", selected);
       button.style.setProperty("--marker-color", scoreColor(score));
-      button.setAttribute("aria-label", `Select ${destination.name}, simulated score ${score}`);
+      button.setAttribute("aria-label", `Select ${destination.name}, hourly suitability ${score === null ? "unknown" : formatScore(score)}`);
       button.setAttribute("aria-pressed", String(selected));
-      scoreLabel.replaceChildren(String(score));
+      scoreLabel.replaceChildren(formatScore(score));
     }
-  }, [destinations, hour, selectedId, showDestinations]);
+  }, [destinations, selectedTime, selectedId, showDestinations]);
 
   useEffect(() => {
     if (selectedDestination) {
